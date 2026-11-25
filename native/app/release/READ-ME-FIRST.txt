@@ -7,9 +7,10 @@ an unofficial fan project.
 This download contains none of the game's content: the worlds, creatures,
 sounds, music, movies and text all come from your own copy of
 Black & White, which is read once during set-up and never changed. It does
-contain the game's program: the game's executable and program libraries
-for each supported version, and Apple silicon code translated from them.
-The README in the project repository lists what is in the download.
+contain Apple silicon code translated from the game's program, and patches
+that the app applies at set-up to the program files from your own copy; none
+of the game's own program files is in the download. The README in the
+project repository lists what is in the download.
 
 What you need
 -------------
@@ -51,12 +52,18 @@ disc is not needed again.
 Playing
 -------
 - Everything is played with the mouse. Control-click (or a two-finger
-  click) is the right mouse button; pinch or scroll to zoom.
+  click) is the right mouse button; pinch or scroll to zoom. To look
+  around, hold Shift and slide the pointer (Command-click, hold and
+  slide, does the same).
 - Cmd-Q quits. In the game's Options screen you can also change the
   Screen and Resolution while you play, and set Sound and Master Volume.
 - "Black & White Settings.app" changes the picture size, frame rate
-  limit and sound before you start. It has no volume row; the master
-  volume is set in the game's Options screen.
+  limit and sound before you start, and the words and pictures used for
+  keys and mouse buttons ("Key and mouse names", "Control pictures"). It
+  has no volume row; the master volume is set in the game's Options screen.
+  Its Updates section looks at this project's releases page when you
+  press Check for Updates, and installs a newer version only when you
+  press Update; nothing is looked up or changed before that.
 - Saves live in ~/Library/Application Support/Black & White/data.
 
 If something goes wrong
@@ -64,6 +71,10 @@ If something goes wrong
 - If the app says it cannot use what you chose, nothing was set up.
   Try the .iso image, a fresh folder copy of the disc, or the folder
   the game is installed in.
+- A copy updated to version 1.20 (without the Fan Patch) has no lhlogr.dll
+  in its game folder. The app says so: copy that file from your game disc
+  into the folder and choose the folder again, or install the Fan Patch over
+  the copy, or choose the disc itself.
 - To start set-up over, quit the game and delete the folder
   ~/Library/Application Support/Black & White, then open the app again.
 - Logs are kept in ~/Library/Logs/Black & White (the ten newest).
@@ -72,9 +83,12 @@ About this port
 ---------------
 The original game's code runs natively on Apple silicon: it was
 translated ahead of time with SwARc (https://github.com/JTM-rootstorm/SwARc,
-MIT licence). The game's worlds, creatures, sounds, music, movies and text
+MIT licence). The Fan Patch 1.42 build is translated from the unofficial
+Fan Patch 1.42 made by Handsome Matt of bwfiles.com: thank you, Matt. The
+game's worlds, creatures, sounds, music, movies and text
 come only from your copy and are not in the download; the app does contain
-the game's program files and code translated from them. Black & White is a
+code translated from the game's program, and patches for its program files.
+Black & White is a
 trademark of its owners; this is an unofficial fan port, not affiliated with
 or endorsed by them. Please do not share the files imported from your
 disc.

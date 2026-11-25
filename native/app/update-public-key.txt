@@ -1,0 +1,8 @@
+# The public half of the key that signs each release's update.json (see update-sign.swift).
+# build-app.py --release puts it in both apps as BWUpdatePublicKey; the Settings app installs an
+# update only when update.json.sig is a valid signature under it. The first line that is not a
+# comment is the key, as base64.
+#
+# Changing it means every copy already installed (which trusts this key) has to be replaced by hand
+# once, by downloading the release. The private half is not in any repository.
+txIBslJjBcuVF55pRoFL/lRzwwGVQwb9hhHvBPgJ58o=

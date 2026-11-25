@@ -3,11 +3,13 @@
 A double-clickable macOS app that starts the native Black & White builds (`native/bw-native`,
 the original code lifted to run on Apple Silicon): the 1.00 build for an unpatched copy of
 the game, and the Fan Patch 1.42 build for a patched one. This is the released app: it holds
-none of the game's worlds, creatures, sounds, music, movies or text, and it does nothing until
-the player adds their own copy of the game. It does carry the game's program files (the
-executable and four program libraries for each version, in `Contents/Resources/ProgramKit`
-and `ProgramKit-142`) and the code translated from them; the top-level README lists what is
-in the download.
+none of the game's worlds, creatures, sounds, music, movies or text, and no program file of
+the game, and it does nothing until the player adds their own copy of the game. For each
+version it carries only patches, `Contents/Resources/ProgramKit/*.bwpatch` for 1.00 and
+`Contents/Resources/ProgramKit-142/*.bwpatch` for Fan Patch 1.42 (`program_patch.py` makes
+them from a program file of a copy of the game and the build's), and the code translated
+from the game's program. A `--release` build checks that no program file of the game is in
+the app (`no_program_files.py`). The top-level README lists what is in the download.
 
 ## The short way (playing)
 
@@ -23,9 +25,33 @@ Supported: a complete copy of the game in English — the original disc as sold,
 patched to 1.10, 1.20 or the Fan Patch 1.42. Copies of 1.00, 1.20 and Fan Patch 1.42 have been
 tried (see "Checked on this Mac" below); 1.10 has not. Another language edition is not
 supported: the voice-over files are checked against the English ones, so a copy in another
-language should be refused (this has not been tried). The program files are copied into the
-game folder by the app at set-up from the program kit inside it ("generated" elsewhere in this
-file means this), so no copy is refused for carrying a different program; the game content
+language should be refused (this has not been tried). The program files are made at set-up
+("generated" elsewhere in this file means this). For 1.00 they come from the player's copy: the
+four libraries as they are (from the disc's installer, or the installed folder), and
+`runblack.exe` either as it is, when it is already the build's, or made from the disc's form
+with a patch. An installed copy without `lhlogr.dll` (the game's installer puts that file in
+the Windows system folder) is asked for the disc instead. The app carries one patch per
+pressing and program file that differs from the build's
+(`<file>.<first 12 hex digits of the pressing's sha256 of it>.bwpatch`: the
+`runblack.exe` of every pressing, and `lhlogr.dll` of the European disc, whose copy carries a
+build stamp of its own in 17 bytes) and uses the one made for the player's file. A pressing it
+does not know yet is refused with that code, which the player is asked to report. To add a
+pressing, put its program files (from its disc's `data1.cab`, `Program Files` and `Plugins`,
+and `LHLogR.dll` loose on the disc) in a folder of their own under `native/app/pressings/` (or
+the folder `BW_PRESSINGS_DIR` names), and build the app again; files that are already the
+build's are skipped, and `program_patch.py name <file>` prints a file's code. The English (US)
+and European discs have been checked. The European disc names its long file names only in its
+Joliet directory and calls one installer group `TextScript - English` (the US disc's is
+`TextScript - USA`, given in the manifest as `src_alt`); the front door reads both. For
+Fan Patch 1.42 they come from the player's copy the same way: the libraries as they are (a
+copy updated to 1.20 and a Fan Patch copy hold the same three), `runblack.exe` as it is when
+it is already the build's (the current Fan Patch's) or made with the patch for a 1.20 copy's
+or the older Fan Patch's, and `LHLogR.dll` as it is when it is the Fan Patch's or made with
+the patch for the discs' (a copy updated to 1.20 has none in its game folder: the front door
+says so, and a copy of the disc's file laid in the folder will do). A form it does not know is
+refused with its code, as for 1.00; to add one, put the file in a folder of its own under
+`native/app/pressings-142/` (or the folder `BW_PRESSINGS_DIR_142` names) and build again. The
+game content
 is checked file by file (the files a patch changes are accepted in any of their
 known forms). An unpatched copy plays the 1.00 build; a patched one plays the Fan Patch 1.42
 build (the 1.42 program is the patched program a 1.10/1.20 copy is updated to). A copy that
@@ -59,6 +85,44 @@ The screen, resolution, frame limit and sound are chosen in `~/Applications/Blac
 editing a hidden file. While you play, the Screen and Resolution choices are in the game's own Options
 screen as well, with a Sound switch and a Master Volume of the port's (Esc, then the Options tab; see
 "In the game" below).
+
+### A release for other people
+
+Build it from clean checkouts in a folder of its own, so that `BUILD-INFO.txt` says "clean" and
+nothing of this working tree is in it:
+
+1. Clone the committed `bw-native` and `swarc` trees side by side in a folder of their own. A clean clone
+   also needs what the working tree gets from its neighbours:
+   - `parity/core/parity_core.h` beside the clones (the committed copy of this repository's
+     `native/parity/core`; `bw-native` includes it from `../parity/core`);
+   - the three pinned dependency clones its build expects (`softfloat`, `zydis`, `coremath`, at the commits
+     SwARc's CMake file names) as `swarc/out/build/release/_deps/<name>-src`, because the build never
+     downloads anything;
+   - the lifted sources (`generated*`, untracked), linked in from this repository and listed in each
+     clone's `.git/info/exclude`.
+2. Configure each build in its own folder (`-G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo`, `/usr/bin/clang`,
+   `-DBW_VERSION=100` or `142`) with `-DBW_NO_REPO_DIR=ON` (the program then compiles in no folder of its
+   checkout; the launcher passes the program file, the game folder and the disc itself), and build
+   `bw_native` and `bw_native_142`. The two builds can run side by side; each lifted-code file needs up to a
+   gigabyte while it compiles, so keep an eye on the Mac's memory.
+3. `python3 native/app/build-app.py --release --out <folder> --build-dir <1.00 build> --build-dir-142 <1.42 build>
+   --bw-tree <bw-native clone> --swarc-tree <swarc clone> --ffmpeg-dir <folder with the five libraries of an
+   LGPL-only FFmpeg 8.1.x build>`. A release strips the debug map from the project's programs and libraries
+   (it names the folder of every file they were made from), refuses a GPL-built FFmpeg or a GPL library, and
+   refuses to finish if any file in either app still names the home folder, this repository or the
+   checkouts; `tests/release-paths.py` and `tests/release-licences.py` check those checks.
+4. Zip the two apps with `release/READ-ME-FIRST.txt` and a `Licenses` folder holding the licence texts of
+   exactly the libraries that are bundled, a README and `SOURCE-OFFER.txt` (the last release's zip has such a folder; remove the
+   folder of any library no longer bundled).
+   Zip with `zip -qryX`, unzip the result somewhere else and start the unzipped app:
+   `APP=<unzipped app> SETTINGS_SEED=<a settings.conf with GAME_DIR, DISC_DIR and GAME_VERSION>
+   native/app/check-start.sh` (every phase uses scratch support and log folders).
+5. Make the two files the Updates section of the Settings app looks for, from the finished zip, and upload both
+   beside it when the release is created (without them the Settings app says no update information is
+   published): `python3 native/app/make-update-manifest.py <zip> --out <folder>` writes `update.json` and
+   `update.json.sig` and has the Settings app inside the zip check them (see "Updates" under The Settings app).
+   It needs the signing key, `~/.bw-port/update-signing-key`, which is outside every repository, and the apps
+   need their release number (`RELEASE-VERSION`) and `update-public-key.txt`, which `--release` insists on.
 
 ## First start on macOS (Gatekeeper)
 
@@ -112,8 +176,9 @@ The script reads the image without mounting it, puts the disc's files in `Disc` 
 the installer's cabinets with `unshield` (`brew install unshield`; it is not installed for you) and builds `Game`
 as `game-manifest.json` says. The manifest lists, for each of the game folder's 1,063 content files, where it comes
 from on the disc, its size and its SHA-256 (paths and hashes only, no game data), and every file is checked as
-it is made; the five program files are copied from the program kit inside the app (the files the build was made
-from), never taken from the player's copy. If a content file is missing or is not one of its known forms, nothing is put in place and the
+it is made; the five program files are copied from the folder `--program-dir` names, which the app makes at that
+moment from the player's copy (see "The short way" above): a file that is already the build's as it is, the others
+with the app's patches. If a content file is missing or is not one of its known forms, nothing is put in place and the
 script says which. The folder is the install layout that the installer makes, plus the music an install leaves
 out. `make-game-manifest.py` writes the manifest from a folder known to work and the other versions' folders.
 
@@ -128,6 +193,17 @@ game up from the disc image (recorded as Black & White 1.00) and from an install
 first and `bw_native_142` for the second, and the bundled `bw_native_142` ran from inside the
 app and played the intro with no `FATAL` line. A Creature Isle disc copy was refused and the
 base game already set up was left as it was.
+
+Checked on this Mac (2026-11-24, for the 0.4.0 release, with the program files made from the player's copy): the
+release app's front door set the game up from the US disc image and from the European disc image (both recorded as
+Black & White 1.00), from the installed 1.00 folder, from the Fan Patch 1.42 folder, from an installed 1.20 folder with
+the US or the European disc's `LHLogR.dll` laid in it, and from a folder holding the older Fan Patch's `runblack.exe`
+(the last three recorded as Fan Patch 1.42). Each result checked out against the manifest (`--check`: 1,068 of 1,068)
+and its five program files were byte for byte the build's. A plain installed 1.20 folder (no `LHLogR.dll`) was refused
+with the ways on, a Fan Patch folder whose `runblack.exe` had one byte changed was refused with its code, and a folder
+that is not a copy of the disc was refused; none left anything behind. The release build's check found no program file
+of the game in the app (52 files against 20 originals), and the same check on the unpacked download found none and
+failed, as it should, on planted copies.
 
 Checked on this Mac (2026-11-09): an import of the image into a scratch folder took 5 seconds and all 1,068
 files matched the manifest. The result was identical, file for file, to the staged copy that the parity runs
@@ -173,7 +249,10 @@ The script:
    `bw_native --help` starts and exits 0;
 6. builds `Black & White Settings.app` beside it from `settings/BlackWhiteSettings.swift` (`swiftc`, system
    frameworks only), signs it ad hoc and checks it the same way, running its own checks
-   (`--selftest`) from inside the finished bundle.
+   (`--selftest`) from inside the finished bundle. The same program is also put in the game's
+   `Contents/Helpers` before the game app is sealed, and the check of the game app runs it from there
+   (`--game-menu`), because the game's own Options screen runs it (below): the game then has its Screen and
+   Resolution rows wherever the game app is put, with or without the Settings app beside it.
 
 The apps are built in a hidden folder and renamed when complete, so a failed build never replaces a
 working app. It does not build `bw_native`; build that first, and build the app again to pick up a newer one.
@@ -237,13 +316,15 @@ timer starts: if the game is still running after `QUIT_GRACE_MS` milliseconds (`
    `bw_native` with its output going there. If the run ends and the log contains a `FATAL` line, a
    dialog offers to show the log.
 
-Settings (all optional; the Settings app writes the first six): `SCREEN_MODE`
+Settings (all optional; the Settings app writes the first eight): `SCREEN_MODE`
 (`window` the default or `desktop`; `exclusive` is still read), `RESOLUTION` (`1280x800` by default; the
 game's own picture size), `PICTURE` (`classic` the default, or `native`; the older `1440p` and `4k` are still
 read), `RENDER_SCALE` (`0.5`–`4`; empty or `auto` is Automatic, the display's own pixel density: 2 on a Retina
 display, 1 on others, worked out at each start; how many times finer the world is drawn than the picture
-size), `FPS_CAP` (pictures a second, default 60, `0` none), `AUDIO` (`device` or `off`), and, set by hand
-only, `GAME_DIR`, `DISC_DIR`, `EXE`, `DATA_DIR`, `POINTER` (`absolute` or `virtual`, for the pointer work in
+size), `FPS_CAP` (pictures a second, default 60, `0` none), `AUDIO` (`device` or `off`), `CONTROL_WORDS`
+(`auto` the default, `mac` or `windows`: how the game words its keys and mouse buttons, below),
+`CONTROL_PICTURES` (`auto` the default, `original`, `mouse`, `magic-mouse` or `trackpad`: the pictures the game
+draws beside its controls, below), and, set by hand only, `GAME_DIR`, `DISC_DIR`, `EXE`, `DATA_DIR`, `POINTER` (`absolute` or `virtual`, for the pointer work in
 progress; empty means the runtime's default) and `QUIT_GRACE_MS` (default 15000, `0` none).
 
 ## The Settings app
@@ -261,6 +342,8 @@ take effect next time you start Black & White", from its own text).
 | Advanced: Sharpness | Automatic, 1×, 1.5×, 2×, 3× | `RENDER_SCALE`. Automatic (the default) is the display's own pixel density, 2 on a Retina display and 1 on others, so the window is as many points as the picture has pixels; the numbers draw the world that many times finer than the picture, and in a window the window grows with it. The list is closed unless the file holds a sharpness that is not Automatic |
 | Frame rate limit | 30, 60, 120, no limit | `FPS_CAP`. The game's own speed does not change |
 | Play sound | on, off | `AUDIO` |
+| Key and mouse names | Automatic, Mac, Windows (the original's) | `CONTROL_WORDS`. Automatic (the default) is the Mac's words on a Mac and the original's anywhere else, worked out at each start. The Mac's words are Command, Option, Delete, Return, Click, Right-Click, Command-Click, Scroll Up and Scroll Down, in place of the original's Ctrl, Alt, Backspace, Enter, LMB, RMB, MMB, Wheel Up and Wheel Down, on the game's Controls page and on its key caps; the game's pictures are not changed. See "Key and mouse names" below |
+| Control pictures | Automatic, Original game, Mouse, Magic Mouse, Trackpad | `CONTROL_PICTURES`. The small pictures the game draws beside its controls (which mouse button, the wheel): the game's own are drawn for a Windows mouse, and the app carries three sets drawn for this port in the game's colours. Automatic (the default) is the set for the pointing device this Mac has, worked out at each start: a Magic Mouse, else a Magic Trackpad, else another mouse, else the built-in trackpad. See "Control pictures" below |
 | Master volume | 0 to 100 | `VOLUME`, over everything the game plays. Not a row in this window: the game's own Options screen sets it while you play (below); `--set volume=…` sets it here |
 
 On a display with a pixel density of 1 the same list names the sizes by their own pixels (720p (1280 × 720),
@@ -293,12 +376,84 @@ Writing `RENDER_SCALE=1` brings the small window back.
 Without a window, for tests and scripts: `BlackWhiteSettings --selftest` (checks the reading and writing of
 the file), `--print`, `--window-size`, `--list-resolutions` (the Resolution list as the window words it, each
 with the `resolution=` value it is set by), `--game-menu` (what the game's own Options screen is given, below)
-and `--set screen=… resolution=WxH|native sharpness=auto|1|1.5|2|3 fps=… sound=on|off volume=0..100`, which with
-`--restart-game` also quits a running game and opens it again, as Save and Restart Game does.
+and `--set screen=… resolution=WxH|native sharpness=auto|1|1.5|2|3 fps=… sound=on|off volume=0..100
+words=auto|mac|windows pictures=auto|original|mouse|magic-mouse|trackpad`, which with `--restart-game` also quits a running game and opens it again, as Save and
+Restart Game does.
 `BW_APP_SUPPORT_DIR` and `BW_APP_LOGS_DIR` move the folders it uses, as for the launcher.
 `native/app/tests/settings-app.sh` checks the app against the launcher in a scratch folder: what the app writes
 is read back by `launcher.sh` as the app meant, an earlier file's other keys survive a save, and the game's
 Options screen is given the same list the window shows.
+
+### Key and mouse names
+
+The game words its keys and mouse buttons for a PC: Ctrl, Alt, Backspace and Enter, and LMB, RMB, MMB, Wheel Up
+and Wheel Down, on the Controls page of its Options screen and in the key pictures it draws in hints. The **Key
+and mouse names** choice (`CONTROL_WORDS`) has the game use this Mac's words instead:
+
+| The original's | This Mac's |
+| --- | --- |
+| Ctrl, Right Ctrl | Command, Right Command |
+| Alt, Right Alt | Option, Right Option |
+| Backspace | Delete |
+| Delete | Forward Delete |
+| Enter | Return |
+| Num Enter | Enter |
+| LMB, RMB, MMB | Click, Right-Click, Command-Click |
+| Wheel Up, Wheel Down | Scroll Up, Scroll Down |
+
+Only the words change. The keys are the same keys (the Control key still works as the game's Control key), the
+game's pictures are as they were, and a binding means what it meant. **Automatic**, the default, is the Mac's
+words on a Mac and the original's anywhere else (`uname -s` says which, at each start); **Mac** is the Mac's
+whatever the device; **Windows (the original's)** keeps the original's whatever the device, for a player who
+prefers them. Every other key keeps its name.
+
+How it reaches the game: `launcher.sh` works out which words apply and, for the Mac's, sets `BW_KEY_NAMES=mac`
+(read by the program's Win32 layer, which names the keys) and `BW_MOUSE_WORDS=mac`. The mouse words are five
+entries of the game's text file `Scripts/InfoScript2.txt`; with the Mac's words asked for, `bw_native` writes a
+copy of that file with those five words changed (nothing else, and the number and order of the entries as they
+were, since the game finds a text by its place in the file) to `<data folder>/bw/install/Scripts/InfoScript2.txt`,
+which the game reads in place of its own. At a start that asks for the original's, it removes a copy it made.
+The game's own file is never written; the copy is made on the player's Mac from the player's own file, and is not
+part of the app or a release. A file of the player's own in that place is left alone, and a game text that is not
+the one this was written for is left as it is (the log says so). A start that sets neither variable, such as a
+record, parity or test run, has the original's words.
+
+### Control pictures
+
+Beside many of its controls the game draws a small picture of a mouse: which button to press, or the wheel
+(on the Controls page of its Options screen, in its help panels and in the tutorial). They show a Windows
+mouse. The app carries three sets of them drawn for this port, in the game's colours, and the **Control
+pictures** choice (`CONTROL_PICTURES`) says which the game draws:
+
+| Choice | The pictures |
+| --- | --- |
+| Automatic (the default) | The set for the pointing device this Mac has, worked out at each start: a Magic Mouse, else a Magic Trackpad, else another mouse, else the built-in trackpad of a MacBook, so a device that is plugged in wins over the trackpad beside it. A Mac that lists none, and anything that is not a Mac, gets the mouse |
+| Original game | The game's own pictures. A choice, never what Automatic gives |
+| Mouse | A mouse with a wheel, in the original's layout: left button, right button, both, middle, and the wheel's two directions |
+| Magic Mouse | Its left or right side clicking, or its whole front clicking and Control-click for the second button when System Settings has the second button off (`MouseButtonMode`; whole is also what the app uses when macOS does not say), Command-click, and a slide of a finger along the front for the wheel |
+| Trackpad | One finger pressing the pad down, two fingers pressing it down, one finger with Command, and a two-finger slide for the wheel. The pad lights when it is clicked, so the picture says to press the pad itself |
+
+The pictures are not part of the game's files and the game's own are never written. They are two files, the
+colour atlas `mousehelp.raw` (256 × 256, 196608 bytes) and its alpha `mousehelpa.raw` (65536 bytes), in
+`Contents/Resources/control-pictures/<set>/`. `launcher.sh` works out the set (`effective_pictures`; the
+devices come from `ioreg -r -c IOHIDDevice -l`, which needs no permission, and a Magic Mouse's setting from
+`defaults read`) and gives `bw_native` `BW_CONTROL_PICTURES` (`original`, `mouse`, `magic-mouse` or `trackpad`),
+`BW_CONTROL_PICTURES_VARIANT` (`halves` or `whole`, a Magic Mouse's only) and `BW_CONTROL_PICTURES_DIR`. The
+program then puts the set's two files in `<data folder>/bw/install/Data/Textures/`, which the game reads in
+place of its own, next to a marker, `mousehelp.port.txt`, that names the set and holds the SHA-256 of each
+file. At a later start the marker is how the program knows its own copy from anyone else's: it replaces its
+own copy when the choice changes, takes it out when the original's pictures are asked for, leaves it alone when
+it is already the right one, and makes a pair whole again when one file is gone. A picture file of the
+player's own in that place (no marker, or one that no longer matches the marker) is never touched; the log says
+so and the game draws that file.
+
+The two touch sets draw a different set of cells than a mouse does (a finger instead of a button), and the
+game picks the cell from the button it is bound to, so with a touch set the program stands in front of the
+game's picture routine (`control_pictures.cpp`, `replace` in the lifter's manifest) and changes what it is asked
+for: Move's left button asks for the one-finger cell, and Command-click's middle button for the Command cell,
+because the original's own request would reach a cell the touch layout does not use. The mouse set and the
+original's need no such change. A start that sets none of the variables (a record, parity or test run) has the
+game's own pictures.
 
 ### In the game
 
@@ -333,6 +488,14 @@ game's font has no multiplication sign, so it reads "x"). The two sliders and th
 own, untouched, in their original places. When the game is running with no sound session at all, the page is
 the game's own, exactly as the original sets it; the added rows come with the sound session, as there always
 is when the game is started through the app.
+
+The rows, and the changes to the main menu described below, are in both programs the app runs: the 1.00
+build and the Fan Patch 1.42 build (which a patched copy plays through). It is one piece of code in both;
+what differs is where the game keeps the pieces the menus are made from, so each program has its own table
+of addresses and field offsets (`native/bw-native/src/versions/v100.h` and `v142.h`, the `BW_MENU_*` lines),
+and the addresses quoted below are 1.00's. A program that does not find the page it expects leaves the
+original page as it is. Creature Isle's program (put into the app only on request, `BW_INCLUDE_CI=1`) has
+no table yet and keeps the original menus.
 
 What takes effect when:
 
@@ -380,9 +543,16 @@ because skirmish and multiplayer are not part of this port yet. The buttons are 
 what they always did if pressed; the tab is just where they are kept until online play is worked on. The main
 column also gains two buttons, **Save / Load** and **Inside Temple**, between Continue Game and Options,
 once your Temple is built (until then there is no Temple to go into, and the column closes up without
-them): Save / Load takes you into the Temple's Save Game room, where saving and loading always lived, and
-Inside Temple takes you inside the Temple itself — both by the game's own way in
-(`GGame::GoInsideCitadel`), so everything after the click is the original's. How it is put in (`native/bw-native/src/main_menu.cpp`): the
+them). **Save / Load** opens a page of the menu itself, with the tabs Save, Load and Delete and the game's
+fourteen save slots: a click on an empty slot saves the game there at once, and a click on a slot that holds a game
+asks first ("Replace …?" on Save, "Load …?" on Load) in the game's own message box. A save is the game's own, the
+one the Temple's Save Game room makes, so the room shows a save made on the page as a saved game and the page loads a
+save the room made. On the Save tab each saved game also has a small **Rename** button at the right end of its place,
+which puts the game's own text box over the slot's name (type the new name, up to 31 characters; Enter keeps it, Escape
+leaves the old one, and an empty name is refused); the **Delete** tab asks first and then moves the saved game into a
+Deleted Saves folder beside the saved games (nothing is erased, so a game can be put back by hand). **Inside Temple**
+takes you inside the Temple itself, by the game's own way in (`GGame::GoInsideCitadel`), so everything after the click
+is the original's, and Escape leaves it, as the game's own guide says. How it is put in (`native/bw-native/src/main_menu.cpp`): the
 same way as the Options page above — host handlers on the menu's `Init` and `InitControls` and on its
 callback, the game's own controls — and only when `launcher.sh` starts the game (it sets
 `BW_MAIN_MENU=online`). A game started any other way (tests, parity runs) gets the original five-button menu.
@@ -462,6 +632,84 @@ picture at Automatic.
 `BW_APP_PRINT_SETTINGS=1` prints the derived `RESOLUTION` and `BW_RENDER_SCALE` without starting the
 game (`native/app/tests/picture-settings.sh` runs the cases).
 
+### Updates
+
+The Settings window ends with an **Updates** section: one button, **Check for Updates**, which becomes
+**Update to 0.5.0** (the number of the newer release, with its size and a "What's new" note) when the project's
+releases page has a newer version. Nothing happens by itself. The app never looks for an update unless the button
+is pressed, and installs nothing until **Update to …** is pressed after that. The text under the button says so,
+and that the apps now installed go to the Trash and the saved games and settings are not touched. Each state has
+its words (checking, up to date, newer version available, downloading with a progress bar and **Cancel**,
+installing, done, the game is open, no update information published, this copy cannot update itself, and each way
+an update can fail).
+
+What a press of **Update to …** does, in this order; a step that fails stops the update with the apps as they were
+and says why in plain words:
+
+1. It reads `update.json` and `update.json.sig` of the newest release
+   (`https://github.com/AOJ222/Mac-and-White/releases/latest/download/…`). The signature must be a valid
+   Ed25519 signature of those exact bytes under the public key built into the app (`BWUpdatePublicKey`, from
+   `update-public-key.txt`). A manifest that is unsigned, signed with another key or changed is refused before
+   anything is downloaded.
+2. The manifest names the zip, its size, its SHA-256, the release number and the macOS the release needs. A release
+   number that is equal to or older than the installed one is "up to date", a number that is not understood is
+   refused, and so is a release that needs a newer macOS than this one.
+3. The zip is downloaded from the same release and thrown away unless its size and SHA-256 are the signed ones.
+4. It is unpacked in a hidden folder beside the apps (`.bw-update-…`) after every entry name has been checked
+   (nothing may leave the folder) and, once unpacked, every link (none may point out of its app). Each new app must
+   be the right one: its bundle identifier (`local.blackandwhite.native`, `local.blackandwhite.native.settings`),
+   the release number the manifest names, and a valid code seal (`codesign --verify --deep --strict`).
+5. It refuses while the game is open (the game saves as it quits), when there is not room, and when it cannot
+   change the folder the apps are in.
+6. Each new app is swapped in with one atomic exchange (`renamex_np`; two renames in the same order where the disk
+   cannot exchange two folders), the game app first. If the second fails the first is put back. The apps that were
+   there go to the Trash, and the Settings app opens again as the new one.
+
+The game folder, the disc copy, saved games, profiles, `settings.conf` and the logs are never touched, and neither
+is anything else in the folder the apps are in. A copy built without a release number (neither `--release` nor
+`--release-version`, which is the usual build on this Mac) does not know where to look: its Updates section says so
+and offers the releases page.
+
+What a release must carry. `build-app.py --release` needs the release number, from `RELEASE-VERSION` or
+`--release-version X.Y.Z` (it goes into both apps as `BWReleaseVersion`), and `update-public-key.txt`; without
+either it refuses to build, and it refuses to finish unless the finished Settings app reads the number, the releases
+page and the key back (`--update-info`). When the zip is made:
+
+```
+python3 native/app/make-update-manifest.py Black-and-White-macOS-v0.4.0.zip --out <folder>
+```
+
+writes `update.json` (the zip's name, size and SHA-256, the release number, the date, the macOS needed and the
+notes) and `update.json.sig`, then has the Settings app inside the zip check both (`--update-verify`: the
+signature is valid under the key it trusts and it reads the same zip back; `--update-inspect`: the zip unpacks the
+way an update unpacks it and both apps pass their checks). `--also-check-with <an earlier release's Settings app>`
+has that app, the one that must accept the new release, check it as well. The two files are uploaded beside the zip
+when the release is created; nothing here uploads anything.
+
+The signing key. `update-sign new-key ~/.bw-port/update-signing-key` makes it (file mode 600; `update-sign` and
+`make-update-manifest.py` refuse a key inside a git work tree, also through a link, and never print it). Its public
+half is `update-public-key.txt`. Keep a copy somewhere safe and outside every repository: an installed app trusts
+only the key it was built with, so a release signed with a new key reaches only people who download it by hand.
+`update-sign` is built when needed (`swiftc -O native/app/update-sign.swift -o update-sign`; the manifest tool does
+it in a scratch folder).
+
+Without a window: `--update-info` (the release number, the releases page and the fingerprint of the key it trusts),
+`--update-check` (looks, installs nothing), `--update`, `--update-verify FILE SIG`, `--update-inspect ZIP VERSION`
+and `--snapshot PNG [STATE]` (the Updates section drawn into a picture). For tests, `BW_UPDATE_BASE_URL` (a folder,
+a `file:` address or `http://127.0.0.1…`, with `BW_UPDATE_PUBLIC_KEY`) replaces the releases page and nothing else
+can redirect an update; `BW_UPDATE_SETTINGS_APP` names the Settings app to replace when the program is not running
+from one, and `BW_UPDATE_BACKUP_DIR` is where the replaced apps go instead of the Trash.
+
+`native/app/tests/update.py` checks all of it in a scratch folder with stand-in apps and a stand-in releases page
+(a folder, and a small web server on this Mac laid out the way GitHub's is, with redirects, errors, slow and
+oversized answers): a good update, equal and older releases, bad, missing and foreign signatures, a changed
+manifest, a changed or truncated zip, wrong identifiers and release numbers, zips whose entries or links leave
+their folder, a missing or unsigned app, a macOS that is too old, an open game, a failure after the first swap,
+apps on another disk, what `build-app.py` insists on and stamps (a release number and the public key, each refused
+when missing or malformed, before anything is built), and twelve deliberate breakages (one safety check taken out
+of a copy of the program, each of which lets the matching bad case through). It never uses the player's folders or
+apps.
+
 ## Saves, settings, and reset
 
 - **Settings:** `~/Library/Application Support/Black & White/settings.conf`, written by the Settings app (the
@@ -488,6 +736,8 @@ Run `stage-game.py` again to refresh staged game folders.
 - **Autosave:** ~**0.5 s** pause each time (~every ten minutes at the default interval).
 - **Start-up crash:** a rare crash at start-up (about **1 start in 45**) was traced and fixed; 150 starts in a row (hidden window, a fresh data folder each) then ran with none. Not repeated by hand in a visible window.
 - **Sound and movies:** verified by programs, and by ear and eye on the 1.00 build; on the Fan Patch 1.42 build by programs only.
+- **The in-game menus on the Fan Patch 1.42 build:** the Options rows, the Online tab, Save / Load and Inside Temple were shown working in scripted, hidden runs of the packaged game app, started through its front door with nothing else beside it (the title screen, the Esc menu in a game, the Options page, the Online page, and a click on Inside Temple, and on Save / Load the page with a save into an empty slot, the question before a slot is replaced, a load, a rename and a delete), against a game folder made from the 1.00 files with the Fan Patch's files laid over them. The same runs on the 1.00 build look the same. Not done: playing it by hand, Apply (the resolution restart) on the 1.42 build, and a real 1.10 or 1.20 copy.
+- **The Save / Load page and the way out of the Temple:** shown working in scripted, hidden runs of the packaged game app, started through its front door: on both programs (the 1.00 program and the Fan Patch 1.42 program) a save into an empty slot, the question before a slot is replaced, a load, a rename (with the 31-character limit), a delete, and Inside Temple with Escape back out of the Temple; on the 1.00 program also every way out of the rename box (Enter, Escape, an empty name, another slot's button), a delete refused with No and a delete of a game just saved, and the Temple's own Save Game room, which shows a game saved on the page, and its red door, after which the game was still running. Not done: using the page with a real mouse, a real 1.10 or 1.20 copy, and typing a label for a slot when saving from the menu (a slot keeps the label it has, or gets "New world"; Rename, or the Temple's room, gives it another). A game saved from the page can keep a picture with the menu in front of it, and a game saved earlier with the old button can load paused (Escape, then Continue Game).
 - **Larger pictures:** every size and sharpness the Settings app offers opens a window of the size it says and reaches a saved game in scripted, hidden runs (table above), and the older `PICTURE=1440p` and `4k` ran the heaviest known scene (Land 4) at about 120 pictures a second in hidden runs. None has been played by hand, so the pointer in the new windows, the feel and the sound at 4K are unchecked, and the two largest pictures (1920 × 1200 at 2×, this display at 2×) ran at about 55 to 60 pictures a second while the Mac was short of memory.
 - **Black edge:** the last column and row of the picture are black, as in the original (the game's own 2D clip window ends at width − 2 and height − 2).
 
@@ -498,8 +748,15 @@ Run `stage-game.py` again to refresh staged game folders.
 messages instead of showing dialogs. `BW_BACKGROUND=1` (test mode: no focus, the real mouse and
 keyboard are ignored) is passed through to the game, as are the other `BW_*` switches
 (`BW_TEST_INPUT`, `BW_SHOT_DIR`, `BW_AUDIO`, `BW_FPS_CAP`, `BW_QUIT_GRACE_MS`, …).
+`BW_APP_PLATFORM` replaces what `uname -s` says (the Automatic choices of the key and mouse names and of the
+control pictures use it), `BW_APP_IOREG_FILE` names a saved listing of the Mac's HID devices
+(`ioreg -r -c IOHIDDevice -l`) to read instead of the live one, and `BW_APP_MOUSE_BUTTON_MODE` (`OneButton` or
+`TwoButton`) replaces what System Settings says of a Magic Mouse's second button; `tests/settings-app.sh`
+uses them.
 `BW_SETTINGS_BIN` names the Settings app's program for the list the game's Options screen is given (the
-launcher otherwise looks beside itself and in `~/Applications`); a game opened again by the Settings app
+launcher otherwise looks in the game's own `Contents/Helpers`, then beside itself, then in `~/Applications`;
+the log of each start has an `options menu:` line saying which it used, or why there is none); a game opened
+again by the Settings app
 (Apply in the game, Save and Restart Game) gets the test's switches but not the values the launcher works out.
 
 `native/app/check-sizes.sh` runs the game in the background at chosen screens, picture sizes and sharpness (for
@@ -542,3 +799,8 @@ open -n -g --env BW_BACKGROUND=1 --env BW_APP_SUPPORT_DIR=/tmp/bw/support --env 
   the new size), not by a person. Full screen was looked at in scripted runs only.
 - Foreground double-click (focus, Dock, real input, speaker audio) not watched end-to-end; tests use
   `BW_BACKGROUND=1`.
+- Updates have not been tried against GitHub itself: every check uses a stand-in releases page laid out the way
+  GitHub's is (the redirects of its release files were looked at with another public project's), and the apps
+  replaced were in scratch folders, so whether macOS asks for App Management permission before an ad hoc signed app
+  replaces apps in `/Applications` is not known. A copy of the first release to carry the button finds nothing
+  newer until a later release is published.

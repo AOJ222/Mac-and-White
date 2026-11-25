@@ -444,7 +444,9 @@ def finish_disc_import(dest, disc, unshield, manifest, program_dir, keep_temp, i
     print("3/4 building the game folder (%d files)" % len(manifest["files"]))
 
     def find(entry):
-        return (cab if entry["from"] == "cab" else disc) / entry["src"]
+        base = cab if entry["from"] == "cab" else disc
+        paths = [base / s for s in [entry["src"]] + entry.get("src_alt", [])]
+        return next((p for p in paths if p.is_file()), paths[0])
 
     made = {}
     total = build_game(find, manifest, partial, made_hashes=made)

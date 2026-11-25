@@ -247,6 +247,9 @@ struct ManifestEntry {
     var mutable: Bool
     var from: String
     var src: String
+    /// Where the file is in another pressing's cabinet when its group is named differently
+    /// there (the European disc's "TextScript - English" for the US "TextScript - USA").
+    var srcAlt: [String] = []
 
     /// Whether a file made from the player's copy may stand in the game folder: a known
     /// form of the file, any content at all for the files that carry a language, or the
@@ -288,7 +291,7 @@ func loadManifest(version: String = "100") throws -> (files: [ManifestEntry], pr
                              checkAny: entry["check"] as? String == "any",
                              optional: entry["optional"] as? Bool ?? false,
                              mutable: entry["mutable"] as? Bool ?? false,
-                             from: from, src: src)
+                             from: from, src: src, srcAlt: entry["src_alt"] as? [String] ?? [])
     }
     let programFiles = program.compactMap { entry -> ProgramFile? in
         guard let dest = entry["dest"] as? String, let size = entry["size"] as? Int,
@@ -310,9 +313,10 @@ struct VolumeDescriptor {
 /// the next block) rather than bsdtar: libarchive lists nothing at all on the
 /// Creature Isle image, which carries two primary volume descriptors. Names keep
 /// the disc's own capitals with the ";1" version suffix dropped, and multi-extent
-/// files are joined in order; Joliet and Rock Ridge names are not read (the discs
-/// of this game name everything within the plain rules, and `locate` matches
-/// without regard to case).
+/// files are joined in order. The Joliet directory is read when the disc has one: the
+/// European disc's plain directory holds only short names (AZTC_E~1.SAD) and its long
+/// ones (Aztc_Evil.sad) are in the Joliet directory alone; the US disc has the long names
+/// in both. Rock Ridge names are not read, and `locate` matches without regard to case.
 func extractISO(_ iso: URL, to stage: URL) throws {
     let fm = FileManager.default
     let handle = try FileHandle(forReadingFrom: iso)
@@ -321,12 +325,31 @@ func extractISO(_ iso: URL, to stage: URL) throws {
         try handle.seek(toOffset: offset)
         return try handle.read(upToCount: count) ?? Data()
     }
-    let pvd = try read(16 * 2048, 2048)
+    var pvd = try read(16 * 2048, 2048)
     guard pvd.count == 2048, pvd[0] == 1 else {
         throw ImportFailure(message: "That file is not a disc image. Choose the .iso image of your Black & White disc.")
     }
     func u32(_ data: Data, _ at: Int) -> Int {
         Int(data[at]) | Int(data[at + 1]) << 8 | Int(data[at + 2]) << 16 | Int(data[at + 3]) << 24
+    }
+    // The volume descriptors follow sector 16 up to the terminator (type 255). A supplementary
+    // one (type 2) with a Joliet escape sequence (%/@, %/C or %/E) names files in UCS-2.
+    var joliet = false
+    for sector in 17..<64 {
+        let vd = try read(UInt64(sector) * 2048, 2048)
+        guard vd.count == 2048, String(decoding: vd[1..<6], as: UTF8.self) == "CD001", vd[0] != 255 else { break }
+        if vd[0] == 2 && vd[88] == 0x25 && vd[89] == 0x2F && [0x40, 0x43, 0x45].contains(vd[90]) {
+            pvd = vd
+            joliet = true
+            break
+        }
+    }
+    func recordName(_ bytes: Data) -> String {
+        guard joliet, bytes.count > 1 else { return String(decoding: bytes, as: UTF8.self) }
+        let units = stride(from: bytes.startIndex, to: bytes.endIndex - 1, by: 2).map {
+            UInt16(bytes[$0]) << 8 | UInt16(bytes[$0 + 1])
+        }
+        return String(decoding: units, as: UTF16.self)
     }
     func records(_ extent: Int, _ size: Int) throws -> [(name: String, extent: Int, size: Int, isDir: Bool, more: Bool)] {
         let data = try read(UInt64(extent) * 2048, size)
@@ -337,7 +360,7 @@ func extractISO(_ iso: URL, to stage: URL) throws {
             if length == 0 { off = (off / 2048 + 1) * 2048; continue }
             if off + length > data.count { break }
             let nameLen = Int(data[off + 32])
-            let name = String(decoding: data[(off + 33)..<(off + 33 + nameLen)], as: UTF8.self)
+            let name = recordName(data[(off + 33)..<(off + 33 + nameLen)])
             let flags = data[off + 25]
             found.append((name: name, extent: u32(data, off + 2), size: u32(data, off + 10),
                           isDir: flags & 2 != 0, more: flags & 0x80 != 0))
@@ -417,6 +440,61 @@ func locate(_ base: URL, _ relative: String) -> URL? {
         here = here.appendingPathComponent(match)
     }
     return here
+}
+
+/// The program patch the kit carries (native/app/program_patch.py writes it): "BWPATCH1\n",
+/// one line of JSON naming both files, then the raw DEFLATE of the byte-wise XOR of the two.
+struct ProgramPatchHeader {
+    var sourceSha256: String
+    var sourceSize: Int
+    var targetSha256: String
+    var targetSize: Int
+    var bodyOffset: Int
+}
+
+let programPatchMagic = Data("BWPATCH1\n".utf8)
+
+func programPatchHeader(_ patch: Data) throws -> ProgramPatchHeader {
+    let bad = ImportFailure(message: "The program patch in this copy of the app is damaged. This copy of the app is incomplete.")
+    guard patch.starts(with: programPatchMagic),
+          let end = patch[programPatchMagic.count...].firstIndex(of: 0x0A),
+          let json = try? JSONSerialization.jsonObject(with: patch[programPatchMagic.count..<end]) as? [String: Any],
+          let sourceSha = json["source_sha256"] as? String, let sourceSize = json["source_size"] as? Int,
+          let targetSha = json["target_sha256"] as? String, let targetSize = json["target_size"] as? Int
+    else { throw bad }
+    return ProgramPatchHeader(sourceSha256: sourceSha, sourceSize: sourceSize, targetSha256: targetSha,
+                              targetSize: targetSize, bodyOffset: end + 1)
+}
+
+func sha256Hex(_ data: Data) -> String {
+    SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+}
+
+/// The patched program from the player's file; both ends are checked against the header.
+func applyProgramPatch(source: Data, patch: Data) throws -> Data {
+    let header = try programPatchHeader(patch)
+    guard source.count == header.sourceSize, sha256Hex(source) == header.sourceSha256 else {
+        throw ImportFailure(message: "This program file is not the one the app's patch was made for. Nothing was set up.")
+    }
+    let body = patch.subdata(in: header.bodyOffset..<patch.count)
+    guard let delta = try? (body as NSData).decompressed(using: .zlib) as Data, delta.count == header.targetSize else {
+        throw ImportFailure(message: "The program patch in this copy of the app is damaged. This copy of the app is incomplete.")
+    }
+    // The source is cut or zero-padded to the target's size, as program_patch.py does.
+    var out = Data(count: delta.count)
+    let shared = min(source.count, delta.count)
+    out.withUnsafeMutableBytes { (o: UnsafeMutableRawBufferPointer) in
+        source.withUnsafeBytes { (s: UnsafeRawBufferPointer) in
+            delta.withUnsafeBytes { (d: UnsafeRawBufferPointer) in
+                for i in 0..<shared { o[i] = s[i] ^ d[i] }
+                for i in shared..<delta.count { o[i] = d[i] }
+            }
+        }
+    }
+    guard out.count == header.targetSize, sha256Hex(out) == header.targetSha256 else {
+        throw ImportFailure(message: "The program could not be prepared from your copy of the game. Nothing was set up.")
+    }
+    return out
 }
 
 func copyHashed(_ src: URL, _ dst: URL) throws -> (size: Int, sha256: String) {
@@ -627,7 +705,8 @@ final class Importer {
             if let folderIndex {
                 src = folderIndex.find(entry)
             } else {
-                src = locate(entry.from == "cab" ? cabDir! : discStage, entry.src)
+                let base = entry.from == "cab" ? cabDir! : discStage
+                src = ([entry.src] + entry.srcAlt).lazy.compactMap { locate(base, $0) }.first
             }
             guard let src else {
                 if !entry.optional { missing.append(entry.dest) }
@@ -658,13 +737,21 @@ final class Importer {
             throw ImportFailure(message: "The program files are missing from this copy of the app, so the game cannot be prepared. This copy of the app is incomplete.")
         }
         for file in program {
-            let src = kit.appendingPathComponent(file.dest.split(separator: "/").last.map(String.init) ?? file.dest)
+            let leaf = file.dest.split(separator: "/").last.map(String.init) ?? file.dest
             let dst = file.dest.split(separator: "/").reduce(gameStage) { $0.appendingPathComponent(String($1)) }
-            let made = try copyHashed(src, dst)
-            total += Int64(made.size)
-            if made.size != file.size || made.sha256 != file.sha256 {
-                throw ImportFailure(message: "The program files in this copy of the app are not the ones it was built with. This copy of the app is incomplete.")
+            let bundled = kit.appendingPathComponent(leaf)
+            if fm.fileExists(atPath: bundled.path) {
+                let made = try copyHashed(bundled, dst)
+                total += Int64(made.size)
+                if made.size != file.size || made.sha256 != file.sha256 {
+                    throw ImportFailure(message: "The program files in this copy of the app are not the ones it was built with. This copy of the app is incomplete.")
+                }
+                continue
             }
+            // Not in the kit: the program file comes from the player's own copy, taken as it
+            // is, or (runblack.exe) made from the copy's own one with the kit's patch.
+            total += try programFromPlayer(file, leaf: leaf, to: dst, kit: kit, installedFolder: installedFolder,
+                                           cabDir: cabDir, disc: discStage)
         }
 
         progress("Putting the game in place…", 1)
@@ -680,6 +767,76 @@ final class Importer {
         updateSettings(game: dest.appendingPathComponent("Game"), disc: dest.appendingPathComponent("Disc"),
                        version: version)
         progress("The game is set up from your disc.", 1)
+    }
+
+    /// One program file from the player's copy: the installed folder's own file, or the disc's
+    /// (its installer unpacks the programs under Program Files and Plugins; lhlogr.dll is loose
+    /// on the disc). A file that is already the build's is copied; runblack.exe in the disc's
+    /// form is made into the build's with the patch in the kit. Returns the bytes written.
+    private func programFromPlayer(_ file: ProgramFile, leaf: String, to dst: URL, kit: URL,
+                                   installedFolder: URL?, cabDir: URL?, disc: URL) throws -> Int64 {
+        var candidates: [URL?] = []
+        if let folder = installedFolder {
+            candidates += [locate(folder, file.dest), locate(folder, leaf), locate(folder, "Plug Ins/" + leaf)]
+        } else {
+            if let cabDir {
+                candidates += [locate(cabDir, "Program_Files/" + leaf), locate(cabDir, "Program Files/" + leaf),
+                               locate(cabDir, "Plugins/" + leaf)]
+            }
+            candidates.append(locate(disc, leaf))
+        }
+        let found = candidates.compactMap { $0 }
+        let patches = programPatches(in: kit, for: leaf)
+        var unknown: String?
+        for src in found {
+            let hash = try sha256File(src)
+            if hash == file.sha256 {
+                let made = try copyHashed(src, dst)
+                if made.size == file.size && made.sha256 == file.sha256 { return Int64(made.size) }
+            }
+            unknown = unknown ?? hash
+            if let patch = patches[hash] {
+                unknown = nil
+                progress("Preparing the program from your copy of the game…", nil)
+                let made = try applyProgramPatch(source: try Data(contentsOf: src), patch: patch)
+                try fm.createDirectory(at: dst.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try made.write(to: dst)
+                let written = try sha256File(dst)
+                if made.count != file.size || written != file.sha256 {
+                    throw ImportFailure(message: "The program could not be prepared from your copy of the game. Nothing was set up.")
+                }
+                return Int64(made.count)
+            }
+        }
+        if found.isEmpty {
+            if installedFolder != nil {
+                // The game's installer puts lhlogr.dll in the Windows system folder, so an
+                // installed copy often lacks it; the disc always has it.
+                if kit.lastPathComponent == "ProgramKit-142" {
+                    // The Fan Patch puts its own lhlogr.dll in the game's folder, and the kit turns
+                    // the disc's into that one, so a copy of the disc's file will do as well.
+                    throw ImportFailure(message: "The installed copy you chose has no \(leaf). The game's installer puts that file in the Windows system folder, not the game's, and the Fan Patch adds it to the game's folder. Install the Fan Patch over this copy, or copy \(leaf) from your game's disc into this folder and choose the folder again, or choose the disc itself instead. Nothing was set up.")
+                }
+                throw ImportFailure(message: "The installed copy you chose has no \(leaf); the game's installer puts it in the Windows system folder, not the game's. Choose the game's disc, or a disc image or copy of the disc, instead. Nothing was set up.")
+            }
+            throw ImportFailure(message: "Your copy of the game has no \(leaf), which the game needs. Choose the original disc or a copy of it. Nothing was set up.")
+        }
+        let code = String((unknown ?? "").prefix(12))
+        throw ImportFailure(message: "Your copy of the game is a pressing this version of the app does not know yet: its \(leaf) (code \(code)) has no patch in the app. Please report the code \(code) on the project's page so support for it can be added. Nothing was set up, and nothing you chose was changed.")
+    }
+
+    /// The program patches in a kit for one program file, by the sha256 of the pressing's file
+    /// each one is made for: "<leaf>.<sha12>.bwpatch" (and the single "<leaf>.bwpatch" form).
+    func programPatches(in kit: URL, for leaf: String) -> [String: Data] {
+        var found: [String: Data] = [:]
+        let names = (try? fm.contentsOfDirectory(atPath: kit.path)) ?? []
+        for name in names where name.hasPrefix(leaf + ".") && name.hasSuffix(".bwpatch") {
+            if let patch = try? Data(contentsOf: kit.appendingPathComponent(name)),
+               let header = try? programPatchHeader(patch) {
+                found[header.sourceSha256] = patch
+            }
+        }
+        return found
     }
 
     /// Which version of the game a copy that passed the checks is. An installed copy's
@@ -984,6 +1141,30 @@ enum SelfTest {
             try handle.seek(toOffset: 16 * 2048)
             try handle.write(contentsOf: sector)
             try handle.close()
+            // The program patch: a patch made here as program_patch.py makes one turns its
+            // source into its target, and refuses any other source.
+            let patchSource = Data((0..<4096).map { UInt8(truncatingIfNeeded: $0 &* 7) })
+            var patchTarget = patchSource
+            for i in stride(from: 100, to: 3000, by: 3) { patchTarget[i] ^= 0x5A }
+            let patchDelta = Data(zip(patchSource, patchTarget).map { $0 ^ $1 })
+            let patchBody = try (patchDelta as NSData).compressed(using: .zlib) as Data
+            let patchJSON = "{\"source_sha256\": \"\(sha256Hex(patchSource))\", \"source_size\": 4096, "
+                + "\"target_sha256\": \"\(sha256Hex(patchTarget))\", \"target_size\": 4096}\n"
+            let patch = programPatchMagic + Data(patchJSON.utf8) + patchBody
+            check((try? applyProgramPatch(source: patchSource, patch: patch)) == patchTarget,
+                  "the program patch turns the disc's program into the build's")
+            check((try? applyProgramPatch(source: patchTarget, patch: patch)) == nil,
+                  "the program patch refuses a program it was not made for")
+            // Another pressing's file may be longer or shorter than the build's program.
+            let shortSource = patchSource.prefix(3000)
+            let shortDelta = Data((0..<4096).map { i in (i < 3000 ? shortSource[i] : 0) ^ patchTarget[i] })
+            let shortJSON = "{\"source_sha256\": \"\(sha256Hex(shortSource))\", \"source_size\": 3000, "
+                + "\"target_sha256\": \"\(sha256Hex(patchTarget))\", \"target_size\": 4096}\n"
+            let shortPatch = programPatchMagic + Data(shortJSON.utf8)
+                + (try (shortDelta as NSData).compressed(using: .zlib) as Data)
+            check((try? applyProgramPatch(source: Data(shortSource), patch: shortPatch)) == patchTarget,
+                  "the program patch serves a pressing whose file differs in size")
+
             let descriptor = try readVolumeDescriptor(sectorFile)
             check(descriptor.label == "BNW" && descriptor.sectors == 100, "a disc image's volume descriptor reads")
 

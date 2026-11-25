@@ -18,8 +18,14 @@
 # BW_APP_DRYRUN=1 prints what would be started and stops,
 # BW_APP_PRINT_SETTINGS=1 loads settings only, prints RESOLUTION and BW_RENDER_SCALE, and stops
 # (BW_APP_BUNDLE_ROOT replaces the bundle root; BW_APP_DISPLAY_POINTS sets the main display size
-# for PICTURE=native; BW_APP_DISPLAY_DENSITY sets its pixel density, for the automatic RENDER_SCALE).
-# Any other BW_* variable in the environment goes on to the game.
+# for PICTURE=native; BW_APP_DISPLAY_DENSITY sets its pixel density, for the automatic RENDER_SCALE;
+# BW_APP_PLATFORM replaces `uname -s`, for the automatic CONTROL_WORDS and CONTROL_PICTURES;
+# BW_APP_IOREG_FILE is a saved `ioreg -r -c IOHIDDevice -l` listing used in place of the live one, and
+# BW_APP_MOUSE_BUTTON_MODE (OneButton or TwoButton) replaces the Magic Mouse's setting in macOS, for the
+# automatic CONTROL_PICTURES).
+# Any other BW_* variable in the environment goes on to the game, except BW_KEY_NAMES and BW_MOUSE_WORDS,
+# which are worked out from CONTROL_WORDS at each start, and BW_CONTROL_PICTURES, BW_CONTROL_PICTURES_VARIANT
+# and BW_CONTROL_PICTURES_DIR, which are worked out from CONTROL_PICTURES.
 
 set -u
 
@@ -76,6 +82,8 @@ FPS_CAP=""
 QUIT_GRACE_MS=""
 PICTURE="classic"
 RENDER_SCALE=""
+CONTROL_WORDS="auto"
+CONTROL_PICTURES="auto"
 # What PICTURE and RENDER_SCALE work out to; sent to the game as BW_RENDER_SCALE only when set,
 # so a BW_RENDER_SCALE in the environment (a test run) goes on unchanged for a classic picture.
 PICTURE_SCALE=""
@@ -91,7 +99,7 @@ load_conf() {
     val="$(trim "${line#*=}")"
     case "$val" in \"*\") val="${val#\"}"; val="${val%\"}" ;; esac
     case "$key" in
-      GAME_DIR|DISC_DIR|EXE|EXE_SHA256|GAME_VERSION|DATA_DIR|SCREEN_MODE|RESOLUTION|AUDIO|VOLUME|POINTER|FPS_CAP|QUIT_GRACE_MS|PICTURE|RENDER_SCALE)
+      GAME_DIR|DISC_DIR|EXE|EXE_SHA256|GAME_VERSION|DATA_DIR|SCREEN_MODE|RESOLUTION|AUDIO|VOLUME|POINTER|FPS_CAP|QUIT_GRACE_MS|PICTURE|RENDER_SCALE|CONTROL_WORDS|CONTROL_PICTURES)
         printf -v "$key" '%s' "$val"
         ;;
     esac
@@ -223,6 +231,119 @@ apply_picture_settings() {
   PICTURE_SCALE="$scale"
 }
 
+# What CONTROL_WORDS works out to on this machine, mac or windows. Automatic (empty, auto, or a value that
+# is none of the three, which is said) is this Mac's own words on a Mac and the original game's anywhere
+# else; mac and windows are as asked. BW_APP_PLATFORM replaces `uname -s`, for tests.
+effective_words() {
+  local w
+  w="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
+  case "$w" in
+    mac|windows) printf '%s' "$w"; return 0 ;;
+    ''|auto) ;;
+    *) note "$NAME: unknown CONTROL_WORDS \"$1\" in $SETTINGS; using auto." ;;
+  esac
+  if [ "${BW_APP_PLATFORM:-$(uname -s)}" = Darwin ]; then printf 'mac'; else printf 'windows'; fi
+}
+
+# The pointing device this Mac has, from the HID devices macOS lists (ioreg, which needs no permission):
+# one line, "<kind>", a tab and the device's name, where kind is
+#   magic-mouse  a Magic Mouse (the first one is listed as an Apple Wireless Mouse)
+#   trackpad     a Magic Trackpad
+#   mouse        another pointing device that is not built in (a keyboard's own pointer, a virtual device
+#                such as a remote desktop's, and a keyboard that lists a pointer interface are passed over)
+#   builtin      the built-in trackpad of a MacBook
+#   none         nothing of the above
+# The first four are looked for in that order of preference by effective_pictures. BW_APP_IOREG_FILE names a
+# saved listing to read instead of the live one, for tests.
+detect_pointing_device() {
+  if [ -n "${BW_APP_IOREG_FILE:-}" ]; then
+    cat "$BW_APP_IOREG_FILE" 2>/dev/null
+  else
+    /usr/sbin/ioreg -r -c IOHIDDevice -l 2>/dev/null
+  fi | LC_ALL=C /usr/bin/awk '
+    # One record for each device (a +-o line at the left margin), its children below it. The properties
+    # of the device itself come before theirs, so the first of each in a record belongs to the device.
+    function value(line,   v) { v = line; sub(/^[^=]*= */, "", v); gsub(/^"|"$/, "", v); return v }
+    function flush(   p) {
+      if (!have) return
+      p = tolower(product)
+      if (p ~ /virtual/ || tolower(transport) ~ /virtual/) return
+      if (p ~ /magic mouse|apple wireless mouse/) { if (mm == "") mm = product; return }
+      if (p ~ /magic trackpad/) { if (tp == "") tp = product; return }
+      if ((page + 0) != 1 || (usage + 0) != 2) return
+      if (builtin == "Yes" || p ~ /apple internal/) { if (bi == "") bi = product; return }
+      if (p ~ /keyboard/) return
+      if (ex == "") ex = (product == "" ? "pointing device" : product)
+    }
+    /^\+-o / { flush(); have = 1; product = transport = builtin = page = usage = ""; next }
+    /"Product" = /          { if (product == "")   product = value($0) }
+    /"Transport" = /        { if (transport == "") transport = value($0) }
+    /"Built-In" = /         { if (builtin == "")   builtin = value($0) }
+    /"PrimaryUsagePage" = / { if (page == "")      page = value($0) }
+    /"PrimaryUsage" = /     { if (usage == "")     usage = value($0) }
+    END {
+      flush()
+      if (mm != "") print "magic-mouse\t" mm
+      else if (tp != "") print "trackpad\t" tp
+      else if (ex != "") print "mouse\t" ex
+      else if (bi != "") print "builtin\t" bi
+      else print "none"
+    }'
+}
+
+# How a Magic Mouse is set up in System Settings: halves when its second button is a click on its right
+# side (MouseButtonMode TwoButton), whole when the second button is Control-click (OneButton) or macOS
+# does not say. Control-click works either way, so whole is the safe answer when it is not known.
+# BW_APP_MOUSE_BUTTON_MODE replaces what macOS says, for tests.
+magic_mouse_variant() {
+  local mode d
+  mode="${BW_APP_MOUSE_BUTTON_MODE:-}"
+  if [ -z "$mode" ]; then
+    for d in com.apple.AppleMultitouchMouse com.apple.driver.AppleBluetoothMultitouch.mouse; do
+      mode="$(/usr/bin/defaults read "$d" MouseButtonMode 2>/dev/null || true)"
+      [ -n "$mode" ] && break
+    done
+  fi
+  if [ "$mode" = TwoButton ]; then printf 'halves'; else printf 'whole'; fi
+}
+
+# What CONTROL_PICTURES works out to on this machine: sets PICTURES_SET (original, mouse, magic-mouse or
+# trackpad), PICTURES_VARIANT (halves or whole; a Magic Mouse's only) and PICTURES_WHY (a few words for the
+# log). Automatic (empty, auto, or a value that is none of the five, which is said) is drawn for the pointing
+# device this Mac has: a Magic Mouse, else a Magic Trackpad, else another mouse, else the built-in trackpad,
+# so a device plugged in wins over the trackpad it sits beside; a Mac that lists none gets the mouse, and
+# so does anything that is not a Mac. The game's own pictures are a choice, never what Automatic gives.
+effective_pictures() {
+  local p found kind name
+  p="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
+  PICTURES_SET=""
+  PICTURES_VARIANT=""
+  PICTURES_WHY=""
+  case "$p" in
+    original|mouse|magic-mouse|trackpad) PICTURES_SET="$p"; PICTURES_WHY="chosen in the settings" ;;
+    ''|auto) ;;
+    *) note "$NAME: unknown CONTROL_PICTURES \"$1\" in $SETTINGS; using auto." ;;
+  esac
+  if [ -z "$PICTURES_SET" ]; then
+    if [ "${BW_APP_PLATFORM:-$(uname -s)}" = Darwin ]; then
+      found="$(detect_pointing_device)"
+      kind="${found%%$'\t'*}"
+      name="${found#*$'\t'}"
+      case "$kind" in
+        magic-mouse) PICTURES_SET="magic-mouse"; PICTURES_WHY="automatic: a $name is connected" ;;
+        trackpad)    PICTURES_SET="trackpad";    PICTURES_WHY="automatic: a $name is connected" ;;
+        mouse)       PICTURES_SET="mouse";       PICTURES_WHY="automatic: a mouse is connected ($name)" ;;
+        builtin)     PICTURES_SET="trackpad";    PICTURES_WHY="automatic: this Mac's built-in trackpad" ;;
+        *)           PICTURES_SET="mouse";       PICTURES_WHY="automatic: no pointing device was found" ;;
+      esac
+    else
+      PICTURES_SET="mouse"
+      PICTURES_WHY="automatic: not a Mac"
+    fi
+  fi
+  if [ "$PICTURES_SET" = magic-mouse ]; then PICTURES_VARIANT="$(magic_mouse_variant)"; fi
+}
+
 print_derived_settings() {
   printf 'RESOLUTION=%s\n' "$RESOLUTION"
   if [ -n "$PICTURE_SCALE" ]; then
@@ -272,6 +393,20 @@ RENDER_SCALE=
 AUDIO=device
 # VOLUME: the master volume, 0 to 100. Left out, it is 100. The game's Options screen sets it.
 # VOLUME=100
+#
+# CONTROL_WORDS: how the game words keys and mouse buttons on its Controls page and on its key caps.
+#   auto (the default): this Mac's own words on a Mac (Command, Option, Delete, Return, Click,
+#   Right-Click, Command-Click, Scroll Up, Scroll Down), the original game's words anywhere else.
+#   mac: always the Mac's words. windows: always the original game's (Ctrl, Alt, Backspace, Enter,
+#   LMB, RMB, MMB, Wheel Up, Wheel Down).
+CONTROL_WORDS=auto
+#
+# CONTROL_PICTURES: the small pictures the game draws beside a control to show which mouse button, wheel
+#   or gesture it is (Options > Controls, the help panels, the hand in the tutorial).
+#   auto (the default): drawn for the pointing device this Mac has: a Magic Mouse, a Magic Trackpad, a
+#   mouse or the built-in trackpad (a device plugged in is preferred to the trackpad beside it).
+#   original: the game's own pictures. mouse, magic-mouse, trackpad: that device's pictures, always.
+CONTROL_PICTURES=auto
 #
 # Set by hand, if wanted (the Settings app leaves them as they are):
 #   QUIT_GRACE_MS=15000   closing the window asks the game to quit; at some moments (the opening
@@ -330,6 +465,19 @@ esac
   fail "FPS_CAP in $SETTINGS must be a whole number of pictures a second, or 0 (it is \"$FPS_CAP\")."
 [[ -z "$QUIT_GRACE_MS" || "$QUIT_GRACE_MS" =~ ^[0-9]{1,6}$ ]] ||
   fail "QUIT_GRACE_MS in $SETTINGS must be a whole number of milliseconds, or 0 (it is \"$QUIT_GRACE_MS\")."
+
+# The words the game uses for keys and the mouse on its Controls page: mac or windows (CONTROL_WORDS).
+WORDS="$(effective_words "$CONTROL_WORDS")"
+
+# The control pictures (CONTROL_PICTURES): which set, and for a Magic Mouse how its second button is set up.
+# They are shipped inside the app, so an app without them has the game's own.
+effective_pictures "$CONTROL_PICTURES"
+PICTURES_DIR="$CONTENTS/Resources/control-pictures"
+if [ "$PICTURES_SET" != original ] && [ ! -d "$PICTURES_DIR/$PICTURES_SET" ]; then
+  PICTURES_WHY="no $PICTURES_SET pictures in this app, so the game's own ($PICTURES_WHY)"
+  PICTURES_SET="original"
+  PICTURES_VARIANT=""
+fi
 
 # Which version was set up decides the native build and the program it runs. A pin named
 # by hand in settings.conf (EXE_SHA256) replaces the version's own.
@@ -430,7 +578,8 @@ LOG="$LOGS/native-$(date +%Y%m%d-%H%M%S).log"
   echo "disc copy:   $DISC_DIR"
   echo "program:     $EXE"
   echo "data folder: $DATA_DIR"
-  echo "screen mode: $SCREEN_MODE, picture $picture_mode, logical $RESOLUTION${PICTURE_SCALE:+, scale $PICTURE_SCALE}, audio $AUDIO${POINTER:+, pointer $POINTER}"
+  echo "screen mode: $SCREEN_MODE, picture $picture_mode, logical $RESOLUTION${PICTURE_SCALE:+, scale $PICTURE_SCALE}, audio $AUDIO${POINTER:+, pointer $POINTER}, control words $WORDS"
+  echo "control pictures: $PICTURES_SET${PICTURES_VARIANT:+ ($PICTURES_VARIANT)} ($PICTURES_WHY)"
   [ -f "$CONTENTS/Resources/BUILD-INFO.txt" ] && sed 's/^/build: /' "$CONTENTS/Resources/BUILD-INFO.txt"
   echo "----"
 } > "$LOG"
@@ -441,11 +590,15 @@ ls -1t "$LOGS"/native-*.log 2>/dev/null | tail -n +11 | while IFS= read -r old; 
 # The game's own Options screen offers the Screen and Resolution choices as well (bw-native,
 # src/display_menu.cpp). It is given the list the Settings app shows, so the two name every choice
 # the same way, and applies a choice by running that app again (it writes the file, quits the game
-# the way Cmd-Q does, and opens it again). A game with no Settings app to be found just has no such
-# rows. BW_SETTINGS_BIN names the tool for a test.
+# the way Cmd-Q does, and opens it again). The program is looked for in the game's own Helpers
+# folder first, where the build puts a copy, so the rows are there wherever the game app has been
+# put; the Settings app beside the game and the one in ~/Applications are for a build without that
+# copy. A game with no Settings program to be found just has no such rows (the log says so).
+# BW_SETTINGS_BIN names the tool for a test.
 settings_tool() {
   local candidate
   for candidate in "${BW_SETTINGS_BIN:-}" \
+      "$CONTENTS/Helpers/BlackWhiteSettings" \
       "$CONTENTS/../../$NAME Settings.app/Contents/MacOS/BlackWhiteSettings" \
       "$HOME/Applications/$NAME Settings.app/Contents/MacOS/BlackWhiteSettings"; do
     if [ -n "$candidate" ] && [ -x "$candidate" ]; then
@@ -458,7 +611,18 @@ settings_tool() {
 # A game the Settings app opened for a restart can carry the values of the game that asked for it,
 # which describe the settings that game started with, so these are always worked out here from the
 # file just read.
-unset BW_DISPLAY_MENU BW_SETTINGS_TOOL BW_SETTINGS_GAME_APP BW_MAIN_MENU
+unset BW_DISPLAY_MENU BW_SETTINGS_TOOL BW_SETTINGS_GAME_APP BW_MAIN_MENU BW_KEY_NAMES BW_MOUSE_WORDS
+unset BW_CONTROL_PICTURES BW_CONTROL_PICTURES_VARIANT BW_CONTROL_PICTURES_DIR
+# The Mac's words for keys and the mouse (SwARc's Win32 layer for the key names, bw-native
+# src/overlay.cpp for the mouse words). The original's words are what a run that does not ask gets,
+# so nothing is given for windows; a game opened by the Settings app for a restart is given the
+# words of the file it has just read, not of the game that asked for the restart.
+[ "$WORDS" = mac ] && export BW_KEY_NAMES=mac BW_MOUSE_WORDS=mac
+# The control pictures (bw-native, src/control_pictures.cpp). The choice is always given, the original
+# included, so that a copy made for an earlier choice is taken out of the write overlay again.
+export BW_CONTROL_PICTURES="$PICTURES_SET"
+[ -n "$PICTURES_VARIANT" ] && export BW_CONTROL_PICTURES_VARIANT="$PICTURES_VARIANT"
+[ -d "$PICTURES_DIR" ] && export BW_CONTROL_PICTURES_DIR="$PICTURES_DIR"
 # The main menu's Online tab (bw-native, src/main_menu.cpp): Start Skirmish Game and Join
 # Online Game live there under a Coming soon notice, still with their original actions,
 # instead of in the main menu's column. A game started any other way keeps the original menu.
@@ -471,6 +635,17 @@ if [ -n "$menu" ]; then
   export BW_DISPLAY_MENU="$menu"
   export BW_SETTINGS_GAME_APP="$(cd "$CONTENTS/.." && pwd)"
 fi
+# The log says whether the game's Options screen was given its rows, and why not when it was not:
+# a player who reports them missing can then be answered from the log.
+{
+  if [ -n "${BW_SETTINGS_TOOL:-}" ]; then
+    echo "options menu: $BW_SETTINGS_TOOL ($(printf '%s\n' "$BW_DISPLAY_MENU" | grep -c .) lines)"
+  elif [ -n "$tool" ]; then
+    echo "options menu: none ($tool gave no list)"
+  else
+    echo "options menu: none (no Settings program found)"
+  fi
+} >> "$LOG"
 
 export BW_CD_DIR="$DISC_DIR"
 export BW_FULLSCREEN="$SCREEN_MODE"
@@ -484,7 +659,7 @@ export BW_BACKGROUND="${BW_BACKGROUND:-0}"
 
 if [ -n "${BW_APP_DRYRUN:-}" ]; then
   echo "would start: $CONTENTS/MacOS/$NATIVE_BIN --game-dir $GAME_DIR --exe $EXE --data-dir $DATA_DIR"
-  echo "environment: BW_CD_DIR=$BW_CD_DIR BW_FULLSCREEN=$BW_FULLSCREEN BW_BACKGROUND=$BW_BACKGROUND${BW_AUDIO:+ BW_AUDIO=$BW_AUDIO}${BW_MASTER_VOLUME:+ BW_MASTER_VOLUME=$BW_MASTER_VOLUME}${BW_POINTER:+ BW_POINTER=$BW_POINTER}${BW_FPS_CAP:+ BW_FPS_CAP=$BW_FPS_CAP}${BW_QUIT_GRACE_MS:+ BW_QUIT_GRACE_MS=$BW_QUIT_GRACE_MS}${BW_RENDER_SCALE:+ BW_RENDER_SCALE=$BW_RENDER_SCALE}"
+  echo "environment: BW_CD_DIR=$BW_CD_DIR BW_FULLSCREEN=$BW_FULLSCREEN BW_BACKGROUND=$BW_BACKGROUND${BW_AUDIO:+ BW_AUDIO=$BW_AUDIO}${BW_MASTER_VOLUME:+ BW_MASTER_VOLUME=$BW_MASTER_VOLUME}${BW_POINTER:+ BW_POINTER=$BW_POINTER}${BW_FPS_CAP:+ BW_FPS_CAP=$BW_FPS_CAP}${BW_QUIT_GRACE_MS:+ BW_QUIT_GRACE_MS=$BW_QUIT_GRACE_MS}${BW_RENDER_SCALE:+ BW_RENDER_SCALE=$BW_RENDER_SCALE}${BW_KEY_NAMES:+ BW_KEY_NAMES=$BW_KEY_NAMES}${BW_MOUSE_WORDS:+ BW_MOUSE_WORDS=$BW_MOUSE_WORDS} BW_CONTROL_PICTURES=$BW_CONTROL_PICTURES${BW_CONTROL_PICTURES_VARIANT:+ BW_CONTROL_PICTURES_VARIANT=$BW_CONTROL_PICTURES_VARIANT}${BW_CONTROL_PICTURES_DIR:+ BW_CONTROL_PICTURES_DIR=$BW_CONTROL_PICTURES_DIR}"
   echo "registry:    $REGISTRY"
   echo "log:         $LOG"
   if [ -n "${BW_SETTINGS_TOOL:-}" ]; then

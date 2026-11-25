@@ -100,6 +100,17 @@ OPTIONAL = {
     "Plug Ins/ScriptLibraryD.dll",
 }
 ANY_PREFIXES = ("Data/Audio/", "Data/Text/", "Scripts/")
+# Installer groups another pressing names differently: a file whose "src" starts with the
+# key is also looked for under each alternative ("src_alt"). The European disc's cabinet
+# has "TextScript - English" where the US one has "TextScript - USA".
+REGIONAL_GROUPS = {"TextScript_-_USA/": ("TextScript_-_English/",)}
+
+
+def regional_alternatives(src):
+    for group, others in REGIONAL_GROUPS.items():
+        if src.startswith(group):
+            return [other + src[len(group):] for other in others]
+    return []
 
 
 def check_kind(dest):
@@ -267,6 +278,8 @@ def main():
                 continue
             entry = {"dest": rel, "size": os.path.getsize(p), "sha256": h, "from": "disc", "src": sorted(dc)[0]}
         entry["check"] = check_kind(rel)
+        if entry["from"] == "cab" and regional_alternatives(entry["src"]):
+            entry["src_alt"] = regional_alternatives(entry["src"])
         variants = []
         for tree in others.values():
             got = tree.get(rel)

@@ -5,13 +5,15 @@
                                     [--bw-tree DIR] [--swarc-tree DIR]
                                     [--out DIR] [--game-dir DIR] [--disc-dir DIR]
                                     [--ffmpeg-dir DIR] [--install] [--force] [--release]
+                                    [--release-version X.Y.Z]
 
 The app holds the native builds (one per version of the game it supports: bw_native for 1.00
 and bw_native_142 for the Fan Patch 1.42 build; bw_native_ci for Creature Isle is added
 only with BW_INCLUDE_CI=1, and that build is not part of a release yet), the libraries
-they load, and the program files the set-up generates each version's game program from; it
-holds no game content — every world, texture and sound comes from the player's own copy of
-the game. On its first
+they load, and the patches the set-up makes each version's game program with from the player's
+own program files; it holds no game content and no program file of the game — every world,
+texture and sound, and every program file, comes from the player's own copy of the game (a
+release is checked for that: no_program_files.py). On its first
 start it asks for that copy and sets the game up from it (frontdoor/, a compiled
 Swift program, Contents/MacOS/BlackWhite); later starts go straight to the game. With
 --release nothing about this Mac is baked in, so the app always starts with the add-your-disc
@@ -42,7 +44,15 @@ What it does:
   6. Builds "Black & White Settings.app" beside it (settings/BlackWhiteSettings.swift): the window
      where the screen, picture size, sharpness, frame limit and sound are chosen, which writes
      settings.conf and can restart the game with the new choices. It is signed and checked the same
-     way (its own checks run from inside the finished bundle).
+     way (its own checks run from inside the finished bundle). Its program is also put in the game's
+     Contents/Helpers, where the launcher looks for it first: the game's own Options screen runs it
+     to list and to apply the Screen and Resolution choices, so the rows are there wherever the game
+     app is put, with or without the Settings app beside it. Both apps carry the release number
+     they are built as (--release-version, which --release reads from RELEASE-VERSION when it is
+     not given) as BWReleaseVersion, and the Settings app also carries where to look for a newer
+     release and the public key its signature must check against (update-public-key.txt): its
+     Updates section works only for a copy built with a release number. The check asks the
+     finished Settings app what it knows (--update-info) and refuses a release that disagrees.
   7. Compiles the front door (frontdoor/BlackWhiteFrontDoor.swift) as the bundle's main
      executable, Contents/MacOS/BlackWhite, with launcher.sh in Resources as
      BlackWhiteLauncher.sh, the manifests (game-manifest.json, game-manifest-142.json, and
@@ -51,6 +61,9 @@ What it does:
      Contents/Helpers (its library goes in Frameworks with the rest), so a first start can
      add the player's disc with no Terminal and no tools of the Mac's own. The front door's
      own checks run from inside the finished bundle, as the settings app's do.
+  8. Puts the control pictures (control-pictures/<set>/mousehelp.raw and mousehelpa.raw for the
+     mouse, the Magic Mouse and the trackpad, drawn for the port) in Resources/control-pictures,
+     where launcher.sh looks for them; the check below reads their sizes.
 
 --bw-tree and --swarc-tree name the checkouts the builds were made from (they default to this
 repository's own); BUILD-INFO.txt records their revisions and whether they had uncommitted
@@ -74,6 +87,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]  # native/app -> native -> the repository root
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(HERE))
+import program_patch  # noqa: E402  (native/app/program_patch.py)
 NAME = "Black & White"
 LAUNCHER_NAME = "BlackWhite"
 LAUNCHER_SCRIPT_NAME = "BlackWhiteLauncher"  # launcher.sh, which the front door hands over to
@@ -86,6 +102,17 @@ SETTINGS_NAME = NAME + " Settings"
 SETTINGS_EXECUTABLE = "BlackWhiteSettings"
 SETTINGS_BUNDLE_ID = BUNDLE_ID + ".settings"
 SETTINGS_SOURCE = HERE / "settings" / "BlackWhiteSettings.swift"
+# What the Updates section of the Settings app needs to know (see its "Updates" notes): the release number
+# the apps are built as (RELEASE-VERSION, or --release-version), the public key that update.json's
+# signature must check against (update-public-key.txt) and the releases page it looks at.
+RELEASE_VERSION_FILE = HERE / "RELEASE-VERSION"
+UPDATE_KEY_FILE = HERE / "update-public-key.txt"
+UPDATE_REPOSITORY = "AOJ222/Mac-and-White"
+# The control pictures drawn for the port: one folder for each set, each holding the atlas the game
+# reads as Data\Textures\mousehelp.raw (256 x 256, 3 bytes a pixel) and its alpha, mousehelpa.raw.
+CONTROL_PICTURES_SOURCE = HERE / "control-pictures"
+CONTROL_PICTURE_SETS = ("mouse", "magic-mouse", "trackpad")
+CONTROL_PICTURE_FILES = (("mousehelp.raw", 256 * 256 * 3), ("mousehelpa.raw", 256 * 256))
 MIN_FREE_GB_WARN = 15
 MIN_FREE_GB_STOP = 12
 STAGED = Path.home() / "Library/Application Support/Black & White"
@@ -350,11 +377,64 @@ def make_icon(dest):
         run("/usr/bin/iconutil", "--convert", "icns", "--output", dest, iconset)
 
 
-def build_settings_app(parent, icon, build_id):
+def valid_release_number(text):
+    """One to four whole numbers separated by dots, each of at most six digits ("0.4.0"): the form the
+    Settings app's update check reads."""
+    return re.fullmatch(r"[0-9]{1,6}(\.[0-9]{1,6}){0,3}", text) is not None
+
+
+def read_update_key(path=None):
+    """The public key (base64, 32 bytes) from update-public-key.txt: its first line that is not a comment."""
+    import base64
+    path = Path(path) if path else UPDATE_KEY_FILE
+    if not path.is_file():
+        raise SystemExit("%s is missing: it holds the public key the Settings app checks updates against" % path)
+    lines = [l.strip() for l in path.read_text().splitlines() if l.strip() and not l.lstrip().startswith("#")]
+    try:
+        raw = base64.b64decode(lines[0], validate=True)
+    except (IndexError, ValueError):
+        raw = b""
+    if len(raw) != 32:
+        raise SystemExit("%s does not hold a public key (base64, 32 bytes)" % path)
+    return lines[0]
+
+
+def key_fingerprint(key_b64):
+    """Eight bytes of the key's SHA-256 as hex: how the Settings app names a key (--update-info)."""
+    import base64
+    return hashlib.sha256(base64.b64decode(key_b64)).hexdigest()[:16]
+
+
+def release_number(arg, release):
+    """The release number the apps are built as, or None for a copy that is not a release: --release-version,
+    else (for --release) the one in RELEASE-VERSION. A copy without one cannot update itself."""
+    if arg is None and release:
+        arg = RELEASE_VERSION_FILE.read_text().strip() if RELEASE_VERSION_FILE.is_file() else None
+        if arg is None:
+            raise SystemExit("a release needs its number: give --release-version, or put it in %s" % RELEASE_VERSION_FILE)
+    if arg is None:
+        return None
+    if not valid_release_number(arg):
+        raise SystemExit("%r is not a release number (one to four whole numbers separated by dots, like 0.4.0)" % arg)
+    return arg
+
+
+def update_plist_keys(version, key_file=None):
+    """The Info.plist entries of the two apps (and, for the Settings app, of its updates) for a release number."""
+    if version is None:
+        return {}, {}
+    both = {"BWReleaseVersion": version}
+    settings_only = {"BWUpdateRepository": UPDATE_REPOSITORY, "BWUpdatePublicKey": read_update_key(key_file)}
+    return both, settings_only
+
+
+def build_settings_app(parent, icon, build_id, update_keys=None):
     """Builds "Black & White Settings.app" in `parent` from settings/BlackWhiteSettings.swift.
 
     It uses the system's frameworks only, so there is nothing to bundle or rewrite; it is signed
-    ad hoc like the game. `icon` is the game's AppIcon.icns, which it shares.
+    ad hoc like the game. `icon` is the game's AppIcon.icns, which it shares. `update_keys` are the
+    extra Info.plist entries of a release (update_plist_keys): its number, and where and with what key
+    it looks for updates.
     """
     app = parent / (SETTINGS_NAME + ".app")
     contents = app / "Contents"
@@ -377,13 +457,53 @@ def build_settings_app(parent, icon, build_id):
         "NSHighResolutionCapable": True,
         "NSPrincipalClass": "NSApplication",
     }
+    plist.update(update_keys or {})
     with open(contents / "Info.plist", "wb") as f:
         plistlib.dump(plist, f)
     sign(app)
     return app
 
 
-def verify_settings(app):
+def verify_update_info(exe, plist):
+    """The Settings program's own account of what it will do about updates (--update-info) must be what
+    the build meant: the release number, the releases page's key and no test feed."""
+    problems = []
+    version = plist.get("BWReleaseVersion")
+    key = plist.get("BWUpdatePublicKey")
+    if not version or not valid_release_number(version):
+        problems.append("settings app: BWReleaseVersion is %r, not a release number" % version)
+    if plist.get("BWUpdateRepository") != UPDATE_REPOSITORY:
+        problems.append("settings app: BWUpdateRepository is %r, not %s" % (plist.get("BWUpdateRepository"), UPDATE_REPOSITORY))
+    if not key:
+        problems.append("settings app: BWUpdatePublicKey is missing")
+        return problems
+    env = {k: v for k, v in os.environ.items() if not k.startswith("BW_UPDATE_")}
+    p = subprocess.run([str(exe), "--update-info"], capture_output=True, text=True, timeout=60, env=env)
+    said = dict(line.split("=", 1) for line in p.stdout.splitlines() if "=" in line)
+    if p.returncode != 0 or said.get("update") != "available":
+        problems.append("settings app --update-info: exit %s, %s" % (p.returncode, (said.get("why") or p.stdout + p.stderr).strip()[:300]))
+        return problems
+    if said.get("installed") != version:
+        problems.append("settings app --update-info: installed %s, not %s" % (said.get("installed"), version))
+    if said.get("key") != key_fingerprint(key):
+        problems.append("settings app --update-info: key %s, not %s" % (said.get("key"), key_fingerprint(key)))
+    if said.get("feed") != "releases":
+        problems.append("settings app --update-info: feed %s, not releases" % said.get("feed"))
+    return problems
+
+
+def verify_game_release(app, version):
+    """The game app must carry the release number the Settings app does: an update refuses a pair that
+    disagree. A copy that is not a release (version None) is not asked for one."""
+    if version is None:
+        return []
+    plist = plistlib.loads((app / "Contents" / "Info.plist").read_bytes())
+    if plist.get("BWReleaseVersion") != version:
+        return ["the game app: BWReleaseVersion is %r, not %s" % (plist.get("BWReleaseVersion"), version)]
+    return []
+
+
+def verify_settings(app, release=False):
     """What must hold of a finished settings app; the list of what does not."""
     problems = []
     r = run("/usr/bin/codesign", "--verify", "--deep", "--strict", app, check=False)
@@ -403,6 +523,9 @@ def verify_settings(app):
     p = subprocess.run([str(exe), "--selftest"], capture_output=True, text=True, timeout=120)
     if p.returncode != 0:
         problems.append("settings app --selftest: exit %s\n%s%s" % (p.returncode, p.stdout[-600:], p.stderr[-300:]))
+    # A release must know its own number and where to look for the next one; a copy built for this Mac may not.
+    if release or "BWReleaseVersion" in plist:
+        problems += verify_update_info(exe, plist)
     return problems
 
 
@@ -430,7 +553,13 @@ def main():
                          "so its first start is the add-your-disc step")
     ap.add_argument("--install", action="store_true",
                     help="also copy the finished app to ~/Applications (replacing an earlier copy there)")
+    ap.add_argument("--release-version", metavar="X.Y.Z",
+                    help="the release number the two apps are built as, which their Updates section compares "
+                         "with the newest release (--release reads it from RELEASE-VERSION when this is not "
+                         "given; a copy without one cannot update itself)")
     args = ap.parse_args()
+    release_ver = release_number(args.release_version, args.release)
+    plist_both, plist_settings = update_plist_keys(release_ver)
     FFMPEG_DIR = Path(args.ffmpeg_dir).resolve() if args.ffmpeg_dir else None
     if FFMPEG_DIR is not None and not FFMPEG_DIR.is_dir():
         raise SystemExit("--ffmpeg-dir %s is not a folder" % FFMPEG_DIR)
@@ -491,7 +620,9 @@ def main():
         raise SystemExit("bw_native changed while it was being read; run this again")
 
     libs = {}
-    bw_build_trees = str(build_tree) + "/"
+    # The folders a program's own libraries come from: the tree the builds were made from and each build
+    # folder (a build folder need not be inside the tree).
+    bw_build_trees = (str(build_tree) + "/",) + tuple(str(b.parent) + "/" for b, _n in binaries)
     for binary, _name in binaries:
         for leaf, real in closure(binary).items():
             if leaf in libs and libs[leaf] != real:
@@ -567,12 +698,24 @@ def main():
     for manifest_name in manifest_names:
         shutil.copy2(HERE / manifest_name, contents / "Resources" / manifest_name)
 
-    # The program files the front door generates each version's game program from at
-    # set-up, so the player's own copy of the game is only ever asked for the game itself,
-    # never for a program of its own. One kit per version, taken from the folder that
-    # version's build was lifted from (BW_PROGRAM_DIR, BW_PROGRAM_DIR_142 and
-    # BW_PROGRAM_DIR_CI name another) and checked against its manifest; they are build
-    # inputs of this Mac, never files of this repository.
+    # The control pictures drawn for the port, only the two files of each set (the sizes are checked
+    # here and again in the finished app).
+    pictures = contents / "Resources" / "control-pictures"
+    for set_name in CONTROL_PICTURE_SETS:
+        (pictures / set_name).mkdir(parents=True)
+        for leaf, size in CONTROL_PICTURE_FILES:
+            src = CONTROL_PICTURES_SOURCE / set_name / leaf
+            if not src.is_file() or src.stat().st_size != size:
+                raise SystemExit("%s is missing or is not %d bytes (the control pictures of the %s set)" % (src, size, set_name))
+            shutil.copy2(src, pictures / set_name / leaf)
+
+    # What the front door makes each version's game program with at set-up. Neither the
+    # 1.00 kit nor the Fan Patch 1.42 kit holds a program file of the game: each holds only
+    # patches that turn the player's own program files into the ones its build runs (see
+    # FROM_PLAYER_KITS). The program files the patches are made from, and the build's own, are
+    # taken from the folder that version's build was lifted from (BW_PROGRAM_DIR,
+    # BW_PROGRAM_DIR_142 and BW_PROGRAM_DIR_CI name another) and checked against its manifest;
+    # they are build inputs of this Mac, never files of this repository, and never in the app.
     import json
     kits = [
         ("game-manifest.json", "ProgramKit",
@@ -590,15 +733,29 @@ def main():
         for entry in manifest.get("program", []):
             dest = entry["dest"]
             leaf = dest.rsplit("/", 1)[-1]
+            # These kits hold no program file of the game: the front door takes the player's
+            # program files as they are when they are the build's, and makes the others (the
+            # executable always) with the patches written here.
             cands = [program_dir / leaf, program_dir / dest,
                      REPO / "native/run/game" / dest]
             src = next((c for c in cands if c.is_file()), None)
+            if kit_name in FROM_PLAYER_KITS and leaf.lower() != "runblack.exe" and not program_sources(kit_name, leaf):
+                if src is not None and sha256(src) == entry["sha256"]:
+                    ORIGINAL_PROGRAM_FILES.append(src)  # no patch, but still a file the download must not hold
+                continue
             if src is None:
                 raise SystemExit("the program file for %s was not found in %s; set the BW_PROGRAM_DIR "
                                  "variables to the folders the builds were lifted from" % (dest, program_dir))
             if sha256(src) != entry["sha256"] or src.stat().st_size != entry["size"]:
                 raise SystemExit("%s is not the program file %s names for %s" % (src, manifest_name, dest))
-            shutil.copy2(src, kit / leaf)
+            ORIGINAL_PROGRAM_FILES.append(src)
+            if kit_name in FROM_PLAYER_KITS:
+                pressings = write_program_patches(kit_name, leaf, src, kit)
+                if pressings:
+                    print("%s: %s patches for %d pressing(s): %s"
+                          % (kit_name, leaf, len(pressings), ", ".join(p[:12] for p in pressings)))
+            else:
+                shutil.copy2(src, kit / leaf)
 
     helpers = contents / "Helpers"
     helpers.mkdir()
@@ -628,9 +785,11 @@ def main():
         "libraries bundled: %d" % len(libs),
         "versions: Black & White 1.00 and Fan Patch 1.42 (a 1.10/1.20 copy plays through the 1.42 build)%s; which one runs follows GAME_VERSION in the player's settings"
         % (" and Creature Isle over the base game" if INCLUDE_CI else ""),
-        "first start: the front door (compiled) offers to add the player's own copy of the game (disc, disc folder or installed copy, any version); each version's program files are generated at set-up from its bundled program kit; unshield is bundled",
+        "first start: the front door (compiled) offers to add the player's own copy of the game (disc, disc folder or installed copy, any version); each version's program is made at set-up from the player's own copy (its program files as they are when they are the build's, the others, the executable always, with the bundled patches); the app holds no program file of the game; unshield is bundled",
         "defaults: %s" % ("release (no game folder or disc copy named)" if args.release
                           else "this Mac's game folder and disc copy"),
+        "updates: %s" % ("release %s, looks at github.com/%s, key %s" % (release_ver, UPDATE_REPOSITORY, key_fingerprint(plist_settings["BWUpdatePublicKey"]))
+                         if release_ver else "no release number, so the Settings app cannot update this copy"),
     ] + stale_notes(artifact_time, [build_tree, swarc_tree])
     (contents / "Resources" / "BUILD-INFO.txt").write_text("\n".join(info) + "\n")
 
@@ -661,12 +820,25 @@ def main():
         "NSHighResolutionCapable": True,
         "NSSupportsAutomaticGraphicsSwitching": True,
     }
+    plist.update(plist_both)
     with open(contents / "Info.plist", "wb") as f:
         plistlib.dump(plist, f)
+
+    # The Settings program rides inside the game as well (in Helpers, like unshield): the game's own
+    # Options screen runs it to list and to apply the Screen and Resolution choices, and a player who
+    # moves the game app on its own, or whose copy macOS runs from a read-only place, must still get
+    # those rows. It is built here, before the game app is sealed; the Settings app beside the game
+    # (for changing settings before the game starts) is made from the same build.
+    settings_app = build_settings_app(work, contents / "Resources" / (ICON_NAME + ".icns"), build_id,
+                                      {**plist_both, **plist_settings})
+    bundled_settings = helpers / SETTINGS_EXECUTABLE
+    shutil.copy2(settings_app / "Contents" / "MacOS" / SETTINGS_EXECUTABLE, bundled_settings)
+    os.chmod(bundled_settings, 0o755)
 
     for p in sorted((contents / "Frameworks").iterdir()):
         sign(p)
     sign(contents / "Helpers" / "unshield")
+    sign(bundled_settings)
     sign(contents / "MacOS" / LAUNCHER_NAME)
     for _binary, name in binaries:
         sign(contents / "MacOS" / name)
@@ -674,8 +846,8 @@ def main():
 
     private = private_paths(build_tree, swarc_tree)
     problems = verify(app, libs, args.release, private)
-    settings_app = build_settings_app(work, contents / "Resources" / (ICON_NAME + ".icns"), build_id)
-    problems += verify_settings(settings_app)
+    problems += verify_settings(settings_app, args.release)
+    problems += verify_game_release(app, release_ver)
     if args.release:
         problems += release_path_problems(settings_app, private)
     if problems:
@@ -728,6 +900,86 @@ INCLUDE_CI = os.environ.get("BW_INCLUDE_CI", "0") == "1"
 
 BINARY_NAMES = ("bw_native", "bw_native_142") + (("bw_native_ci",) if INCLUDE_CI else ())
 # (manifest in Resources, the program kit beside it, content files it must list)
+# Kits that carry no program file of the game, only patches that turn the player's own program
+# files (from the disc's installer or an installed copy) into the build's: the executable
+# always, and any other program file a copy has in a form of its own. Both versions work this
+# way: the 1.00 kit starts from the discs' files, the Fan Patch 1.42 kit from an installed 1.20
+# copy's and from the Fan Patch's own.
+FROM_PLAYER_KITS = ("ProgramKit", "ProgramKit-142")
+# One patch per pressing and file, named by the file and the first twelve hex digits of the
+# pressing's form of it: runblack.exe.<sha12>.bwpatch, lhlogr.dll.<sha12>.bwpatch. The front door
+# picks the one made for the file in the player's copy.
+PATCH_GLOB = "*.bwpatch"
+# The runblack.exe of the English (US) 1.00 disc, as the disc has it: the pressing the app was first
+# checked with (in data1.cab, and in a copy installed from it). It must be among the 1.00 patch sources.
+DISC_EXE_SHA256 = "b1163b44f4e6c5e64d81d5fcce95dea8efdc587ad52910df4d4942e01dbfb3d1"
+DISC_EXE = Path(os.environ.get("BW_DISC_EXE") or REPO / "bw-game/runblack.exe")
+# The runblack.exe of a copy updated to 1.20, as the official update leaves it in an installed copy:
+# the starting point of the patch such a copy needs to reach Fan Patch 1.42. It must be among the
+# 1.42 patch sources.
+INSTALL_EXE_SHA256 = "8b950ab537e77b32c22affea8d2e3dc6e8e62155d9f68a6a82d2a1114c4775ca"
+# The other forms of the program files the app supports, one folder each (outside version control)
+# under BW_PRESSINGS_DIR (default native/app/pressings) for the 1.00 kit: a pressing's program files
+# under their own names (runblack.exe, LHLogR.dll, ...), as they come from its disc. A file that is
+# already the build's needs no patch and is skipped. The Fan Patch 1.42 kit has a folder of its own,
+# BW_PRESSINGS_DIR_142 (default native/app/pressings-142), with one folder per form: an installed 1.20
+# copy, each version of the Fan Patch's executable, and the discs' LHLogR.dll (an installed copy lacks
+# that file; the Fan Patch brings it).
+PRESSINGS_DIR = Path(os.environ.get("BW_PRESSINGS_DIR") or HERE / "pressings")
+PRESSINGS_DIR_142 = Path(os.environ.get("BW_PRESSINGS_DIR_142") or HERE / "pressings-142")
+# The patch source each kit must have for its executable, and how a builder supplies it.
+REQUIRED_SOURCE = {
+    "ProgramKit": ("English (US) disc's runblack.exe", DISC_EXE_SHA256,
+                   "BW_DISC_EXE to it (it is in the disc's data1.cab, Program Files)"),
+    "ProgramKit-142": ("installed 1.20 copy's runblack.exe", INSTALL_EXE_SHA256,
+                       "BW_PRESSINGS_DIR_142 to a folder that holds it, in a folder of its own"),
+}
+# Every program file of the game the build reads (the builds' own and each patch's starting point),
+# for the check that the finished app holds none of them (no_program_files.py).
+ORIGINAL_PROGRAM_FILES = []
+
+
+def patch_name(leaf, source_sha256):
+    return "%s.%s.bwpatch" % (leaf, source_sha256[:12])
+
+
+def program_sources(kit_name, leaf):
+    """The patch sources for one program file of a kit: every pressing's own form of it."""
+    if kit_name == "ProgramKit":
+        sources, folder = ([DISC_EXE] if leaf.lower() == "runblack.exe" else []), PRESSINGS_DIR
+    else:
+        sources, folder = [], PRESSINGS_DIR_142
+    if folder.is_dir():
+        for pressing in sorted(p for p in folder.iterdir() if p.is_dir()):
+            sources += sorted(f for f in pressing.iterdir() if f.is_file() and f.name.lower() == leaf.lower())
+    return sources
+
+
+def write_program_patches(kit_name, leaf, target, kit):
+    """Write one patch per pressing whose form of this program file is not the build's (target)."""
+    target_bytes = Path(target).read_bytes()
+    made = set()
+    for src in program_sources(kit_name, leaf):
+        if not src.is_file():
+            continue
+        ORIGINAL_PROGRAM_FILES.append(src)
+        digest = sha256(src)
+        if digest in made or digest == sha256(target):
+            continue
+        data = src.read_bytes()
+        if not data.startswith(b"MZ"):
+            raise SystemExit("%s is not a Windows program; only a pressing's own program files belong "
+                             "among the patch sources" % src)
+        (kit / patch_name(leaf, digest)).write_bytes(program_patch.make(data, target_bytes))
+        made.add(digest)
+    if leaf.lower() == "runblack.exe":
+        what, wanted, how = REQUIRED_SOURCE[kit_name]
+        if wanted not in made:
+            raise SystemExit("the %s (sha256 %s...) was not found among the patch sources of %s; set %s"
+                             % (what, wanted[:12], kit_name, how))
+    return sorted(made)
+
+
 MANIFESTS = (("game-manifest.json", "ProgramKit", 1063),
              ("game-manifest-142.json", "ProgramKit-142", 1063)) + \
             ((("game-manifest-ci.json", "ProgramKit-CI", None),) if INCLUDE_CI else ())
@@ -795,6 +1047,15 @@ def verify(app, libs, release=False, private=()):
                                 % (p.returncode, p.stdout[-600:], p.stderr[-300:]))
     if not (contents / "Resources" / (LAUNCHER_SCRIPT_NAME + ".sh")).is_file():
         problems.append("the launcher script (%s.sh) is missing from Resources" % LAUNCHER_SCRIPT_NAME)
+    pictures = contents / "Resources" / "control-pictures"
+    for set_name in CONTROL_PICTURE_SETS:
+        for leaf, size in CONTROL_PICTURE_FILES:
+            path = pictures / set_name / leaf
+            if not path.is_file() or path.stat().st_size != size:
+                problems.append("the control pictures of the %s set: %s is missing or is not %d bytes" % (set_name, leaf, size))
+    extra = sorted(p.name for p in pictures.iterdir() if p.name not in CONTROL_PICTURE_SETS) if pictures.is_dir() else []
+    if extra:
+        problems.append("Resources/control-pictures holds more than the three sets: %s" % ", ".join(extra))
     import json
     for manifest_name, kit_name, want_files in MANIFESTS:
         manifest_path = contents / "Resources" / manifest_name
@@ -807,6 +1068,29 @@ def verify(app, libs, release=False, private=()):
                 or (want_files is not None and len(files) != want_files) or not files:
             problems.append("%s does not list its content files and 5 program files" % manifest_name)
         kit = contents / "Resources" / kit_name
+        if kit_name in FROM_PLAYER_KITS:
+            # Only the patch: no program file of the game may be in this kit.
+            carried = sorted(p.name for p in kit.iterdir()) if kit.is_dir() else []
+            patches = sorted(p.name for p in kit.glob(PATCH_GLOB))
+            if not patches or carried != patches:
+                problems.append("the program kit %s must hold only program patches (it holds %s)" % (kit_name, carried))
+                continue
+            program = {e["dest"].rsplit("/", 1)[-1]: e for e in manifest.get("program", [])}
+            sources = set()
+            for name in patches:
+                header = program_patch.read_header((kit / name).read_bytes())[0]
+                leaf = name.split(".bwpatch")[0].rsplit(".", 1)[0]
+                if leaf == "runblack.exe":
+                    sources.add(header.get("source_sha256"))
+                entry = program.get(leaf)
+                if entry is None or header.get("target_sha256") != entry["sha256"] \
+                        or name != patch_name(leaf, header.get("source_sha256", "")):
+                    problems.append("%s in %s does not turn its pressing's %s into the one %s names"
+                                    % (name, kit_name, leaf, manifest_name))
+            what, wanted, _how = REQUIRED_SOURCE[kit_name]
+            if wanted not in sources:
+                problems.append("the program kit %s has no patch for the %s" % (kit_name, what))
+            continue
         for entry in manifest.get("program", []):
             leaf = entry["dest"].rsplit("/", 1)[-1]
             if not (kit / leaf).is_file():
@@ -821,6 +1105,26 @@ def verify(app, libs, release=False, private=()):
         if p.returncode != 0 or "Unshield version" not in p.stdout:
             problems.append("unshield from inside the app: exit %s (stdout starts: %r)" % (p.returncode, p.stdout[:120]))
 
+    # The Settings program inside the app is what the launcher looks for first, so the game's Options
+    # screen has its Screen and Resolution rows wherever the app is put. It must load nothing but
+    # system libraries and, run from there against a scratch support folder (never the player's own),
+    # print the list the launcher hands to the game: the screens, the sizes and the current choices.
+    bundled_settings = contents / "Helpers" / SETTINGS_EXECUTABLE
+    if not bundled_settings.is_file():
+        problems.append("the Settings program is missing from Helpers")
+    else:
+        for dep in otool_deps(bundled_settings):
+            if not is_system(dep):
+                problems.append("the Settings program in Helpers loads %s, which is not a system library" % dep)
+        with tempfile.TemporaryDirectory(prefix="bw-settings-helper-check-") as tmp:
+            env = dict(os.environ, BW_APP_SUPPORT_DIR=tmp)
+            p = subprocess.run([str(bundled_settings), "--game-menu"], capture_output=True, text=True,
+                               timeout=60, env=env)
+            kinds = {line.split("\t", 1)[0] for line in p.stdout.splitlines() if line}
+            if p.returncode != 0 or not {"screen", "resolution", "current"} <= kinds:
+                problems.append("the Settings program in Helpers: --game-menu exit %s, no list "
+                                "(stdout starts: %r)" % (p.returncode, p.stdout[:120]))
+
     # A release names no folder of the Mac it was built on, so its first start is always
     # the add-your-disc step, and no file in it says where it was made.
     if release:
@@ -828,7 +1132,24 @@ def verify(app, libs, release=False, private=()):
         if "GAME_DIR=" in defaults or "DISC_DIR=" in defaults:
             problems.append("a release defaults.conf names a game folder or disc copy of this Mac")
         problems += release_path_problems(app, private)
+        problems += original_program_problems(app)
     return problems
+
+
+def original_program_problems(app):
+    """A release holds no program file of the game: none of the files it was built from or patches, no
+    Windows program of any kind, no run of 512 bytes taken from one (no_program_files.py explains each test).
+    The programs the build was made from are read from where the packager found them."""
+    import no_program_files
+    originals = [p for p in ORIGINAL_PROGRAM_FILES if Path(p).is_file()]
+    originals += [p for p in (DISC_EXE, PRESSINGS_DIR, PRESSINGS_DIR_142) if Path(p).exists()]
+    if not originals:
+        return ["the check for program files of the game had none to look for"]
+    manifests = sorted(str(p) for p in (app / "Contents" / "Resources").glob("game-manifest*.json"))
+    found, summary = no_program_files.check(app, originals, manifests)
+    print("no program file of the game in the app: %d files (%.0f MiB) against %d originals, %d finding(s), %.0f s"
+          % (summary["files"], summary["bytes"] / 2**20, summary["originals"], len(found), summary["seconds"]))
+    return ["the app holds a program file of the game: " + p for p in found]
 
 
 def release_path_problems(app, private):

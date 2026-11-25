@@ -165,6 +165,203 @@ check "the game's registry has the picture height (1200 = 0x4b0)" "b0040000" \
   "$(awk -F'\t' '$1 == "screenh" { print $3; exit }' "$registry")"
 
 echo
+echo "== the Mac's words for keys and the mouse =="
+# CONTROL_WORDS decides whether the launcher asks the game for the Mac's key names and mouse words (the
+# game reads BW_KEY_NAMES and BW_MOUSE_WORDS; a run that sets neither is the original's). Automatic is
+# the Mac's on a Mac and the original's anywhere else: `uname -s` says which, and BW_APP_PLATFORM stands
+# in for it here so the checks do not depend on the machine they run on.
+words_run() { # words_run [VAR=value ...]: the launcher's dry run, all output
+  env "$@" BW_SETTINGS_BIN="$APP" BW_APP_NO_DIALOG=1 BW_APP_DRYRUN=1 BW_APP_BUNDLE_ROOT="$BUNDLE/Contents" bash "$LAUNCHER" 2>&1
+}
+words_given() { # words_given [VAR=value ...]: the two switches as they reach the game (what the dry run lists)
+  words_run "$@" | awk '/^environment:/ {
+    k = ""; m = ""
+    for (i = 1; i <= NF; i++) { if ($i ~ /^BW_KEY_NAMES=/) k = $i; if ($i ~ /^BW_MOUSE_WORDS=/) m = $i }
+    printf "%s%s%s", k, (k != "" && m != "" ? " " : ""), m }'
+}
+words_logged() { # words_logged [VAR=value ...]: "control words" and what the launcher wrote of it in its log
+  local log
+  log="$(words_run "$@" | awk '/^log:/ { sub(/^log: +/, ""); print }')"
+  sed -n 's/.*\(control words [a-z]*\).*/\1/p' "$log" 2>/dev/null
+}
+MAC_BOTH="BW_KEY_NAMES=mac BW_MOUSE_WORDS=mac"
+check "the file the app writes says CONTROL_WORDS=auto unless told otherwise" "auto" "$(conf_value CONTROL_WORDS)"
+check "Automatic on a Mac asks the game for the Mac's key names and mouse words" "$MAC_BOTH" "$(words_given BW_APP_PLATFORM=Darwin)"
+check "Automatic on this machine, whatever it is, is the same as asking uname" \
+  "$([ "$(uname -s)" = Darwin ] && echo "$MAC_BOTH")" "$(words_given)"
+check "Automatic anywhere but a Mac asks for nothing: the original's words" "" "$(words_given BW_APP_PLATFORM=Linux)"
+check "the log says which words were chosen" "control words mac" "$(words_logged BW_APP_PLATFORM=Darwin)"
+"$APP" --set words=windows >/dev/null 2>&1
+check "the app writes words=windows as CONTROL_WORDS=windows, and the app reads it back" "windows windows" \
+  "$(conf_value CONTROL_WORDS) $("$APP" --print 2>/dev/null | awk -F= '$1 == "words" { print $2 }')"
+check "windows on a Mac asks for nothing: the original's words stay available" "" "$(words_given BW_APP_PLATFORM=Darwin)"
+"$APP" --set words=mac >/dev/null 2>&1
+check "mac asks for the Mac's words on a Mac" "$MAC_BOTH" "$(words_given BW_APP_PLATFORM=Darwin)"
+check "mac asks for them on any device" "$MAC_BOTH" "$(words_given BW_APP_PLATFORM=Linux)"
+check "the log says so" "control words mac" "$(words_logged BW_APP_PLATFORM=Linux)"
+"$APP" --set words=windows >/dev/null 2>&1
+check "values left in the environment by an earlier game are not kept: windows still asks for nothing" "" \
+  "$(words_given BW_KEY_NAMES=mac BW_MOUSE_WORDS=mac BW_APP_PLATFORM=Darwin)"
+check "the log says the original's words" "control words windows" \
+  "$(words_logged BW_KEY_NAMES=mac BW_MOUSE_WORDS=mac BW_APP_PLATFORM=Darwin)"
+"$APP" --set words=nonsense >/dev/null 2>&1
+check "the app refuses a words value that is not auto, mac or windows" "windows" "$(conf_value CONTROL_WORDS)"
+"$APP" --set words=AUTO >/dev/null 2>&1
+check "the app takes the value in any case and writes it as auto" "auto" "$(conf_value CONTROL_WORDS)"
+check "other keys were kept through these saves" "$GAME $DISC" "$(conf_value GAME_DIR) $(conf_value DISC_DIR)"
+sed -i '' 's/^CONTROL_WORDS=.*/CONTROL_WORDS=MAC/' "$SUPPORT/settings.conf"
+check "a hand-edited CONTROL_WORDS=MAC is read by the launcher as mac" "$MAC_BOTH" "$(words_given BW_APP_PLATFORM=Linux)"
+check "and by the app" "mac" "$("$APP" --print 2>/dev/null | awk -F= '$1 == "words" { print $2 }')"
+sed -i '' 's/^CONTROL_WORDS=.*/CONTROL_WORDS=bogus/' "$SUPPORT/settings.conf"
+check "a value that makes no sense is said, and read as Automatic" "yes $MAC_BOTH" \
+  "$(words_run BW_APP_PLATFORM=Darwin | grep -q 'unknown CONTROL_WORDS "bogus"' && echo yes) $(words_given BW_APP_PLATFORM=Darwin)"
+check "and Automatic elsewhere is the original's" "" "$(words_given BW_APP_PLATFORM=Linux)"
+check "the app reads it as Automatic too" "auto" "$("$APP" --print 2>/dev/null | awk -F= '$1 == "words" { print $2 }')"
+sed -i '' '/^CONTROL_WORDS=/d' "$SUPPORT/settings.conf"
+check "a file with no CONTROL_WORDS (an earlier build's) is Automatic" "$MAC_BOTH" "$(words_given BW_APP_PLATFORM=Darwin)"
+"$APP" --set words=auto >/dev/null 2>&1
+check "the PICTURE settings output is not changed by this key (three lines)" "3" \
+  "$(BW_APP_NO_DIALOG=1 BW_APP_PRINT_SETTINGS=1 BW_APP_BUNDLE_ROOT="$BUNDLE/Contents" bash "$LAUNCHER" 2>&1 | wc -l | tr -d ' ')"
+
+echo
+echo "== the control pictures =="
+# CONTROL_PICTURES decides which set of the small pictures beside the game's controls the game is given
+# (BW_CONTROL_PICTURES; the original's are what a run that names none keeps, so the original is always
+# named, to take an earlier copy out of the game's overlay). Automatic is worked out at each start from
+# the pointing devices macOS lists: BW_APP_IOREG_FILE stands in for that listing here (a saved one from a
+# MacBook, and devices added to it in the form `ioreg -r -c IOHIDDevice -l` prints them), BW_APP_PLATFORM
+# for `uname -s`, and BW_APP_MOUSE_BUTTON_MODE for the Magic Mouse's setting in System Settings.
+PICTURES_DIR="$BUNDLE/Contents/Resources/control-pictures"
+mkdir -p "$PICTURES_DIR/mouse" "$PICTURES_DIR/magic-mouse" "$PICTURES_DIR/trackpad"
+MACBOOK="$HERE/fixtures/ioreg-macbook-builtin.txt"
+
+hid() { # hid PRODUCT USAGE_PAGE USAGE BUILT_IN(Yes, No or empty) TRANSPORT: one device, as ioreg lists it
+  printf '+-o AppleHIDTransportHIDDevice  <class AppleHIDTransportHIDDevice, id 0x10009a001, registered, matched, active, busy 0 (3 ms), retain 8>\n'
+  printf '  | {\n  |   "PrimaryUsagePage" = %s\n  |   "Product" = "%s"\n  |   "Transport" = "%s"\n' "$2" "$1" "$5"
+  [ -n "$4" ] && printf '  |   "Built-In" = %s\n' "$4"
+  printf '  |   "PrimaryUsage" = %s\n  | }\n  | \n' "$3"
+  printf '  +-o IOHIDInterface  <class IOHIDInterface, id 0x10009a002, registered, matched, active, busy 0 (2 ms), retain 6>\n'
+  printf '    | {\n    |   "Product" = "%s"\n    |   "PrimaryUsagePage" = %s\n    |   "PrimaryUsage" = %s\n    | }\n    | \n' "$1" "$2" "$3"
+}
+listing() { # listing NAME [DEVICE...]: the MacBook's own devices and the others, in a file; its path
+  local f="$WORK/ioreg-$1.txt"; shift
+  { cat "$MACBOOK"; for d in "$@"; do $d; done; } >"$f"
+  printf '%s' "$f"
+}
+usb_mouse()      { hid "USB Optical Mouse" 1 2 "" USB; }
+bt_mouse()       { hid "Logitech MX Master 3" 1 2 No Bluetooth; }
+magic_mouse()    { hid "Magic Mouse 2" 1 2 No Bluetooth; hid "Magic Mouse 2" 65280 12 No Bluetooth; }
+first_magic()    { hid "Apple Wireless Mouse" 1 2 No Bluetooth; }
+magic_trackpad() { hid "Magic Trackpad 2" 1 2 No Bluetooth; hid "Magic Trackpad 2" 65280 12 No Bluetooth; }
+gaming_keyboard() { hid "Gaming Keyboard" 1 6 No USB; hid "Gaming Keyboard" 1 2 No USB; }
+virtual_pointer() { hid "Karabiner DriverKit VirtualHIDPointing" 1 2 No Virtual; }
+only_keyboard()  { hid "Magic Keyboard" 1 6 No Bluetooth; }
+
+pictures_given() { # pictures_given [VAR=value ...]: "set", or "set:variant", as the dry run says the game is given them
+  words_run "$@" | awk '/^environment:/ {
+    s = ""; v = ""
+    for (i = 1; i <= NF; i++) {
+      if ($i ~ /^BW_CONTROL_PICTURES=/) { s = $i; sub(/^[^=]*=/, "", s) }
+      if ($i ~ /^BW_CONTROL_PICTURES_VARIANT=/) { v = $i; sub(/^[^=]*=/, "", v) }
+    }
+    printf "%s%s", s, (v != "" ? ":" v : "") }'
+}
+pictures_dir_given() { # the folder of the sets, as the dry run says the game is given it
+  words_run "$@" | awk '/^environment:/ { for (i = 1; i <= NF; i++) if ($i ~ /^BW_CONTROL_PICTURES_DIR=/) { s = $i; sub(/^[^=]*=/, "", s); printf "%s", s } }'
+}
+pictures_logged() { # what the launcher wrote of it in its log
+  local log
+  log="$(words_run "$@" | awk '/^log:/ { sub(/^log: +/, ""); print }')"
+  sed -n 's/^control pictures: //p' "$log" 2>/dev/null
+}
+MAC="BW_APP_PLATFORM=Darwin BW_APP_MOUSE_BUTTON_MODE=OneButton"
+pictures_auto() { # pictures_auto LISTING [VAR=value ...]: Automatic on a Mac with those devices
+  local f="$1"; shift
+  pictures_given $MAC BW_APP_IOREG_FILE="$f" "$@"
+}
+
+check "the file the app writes says CONTROL_PICTURES=auto unless told otherwise" "auto" "$(conf_value CONTROL_PICTURES)"
+check "the trimmed listing of a MacBook has the built-in trackpad and no other pointing device" \
+  "$(printf 'builtin\tApple Internal Keyboard / Trackpad')" \
+  "$(sed -n '/^detect_pointing_device() {/,/^}/p' "$LAUNCHER" >"$WORK/detect.sh"; BW_APP_IOREG_FILE="$MACBOOK" bash -c 'source "$1"; detect_pointing_device' _ "$WORK/detect.sh")"
+
+check "Automatic on a MacBook with nothing plugged in: the trackpad's pictures" "trackpad" "$(pictures_auto "$MACBOOK")"
+check "the log says why" "trackpad (automatic: this Mac's built-in trackpad)" "$(pictures_logged $MAC BW_APP_IOREG_FILE="$MACBOOK")"
+check "a USB mouse plugged in wins over the built-in trackpad" "mouse" "$(pictures_auto "$(listing usb usb_mouse)")"
+check "so does a Bluetooth mouse" "mouse" "$(pictures_auto "$(listing bt bt_mouse)")"
+check "the log names the mouse" "mouse (automatic: a mouse is connected (USB Optical Mouse))" "$(pictures_logged $MAC BW_APP_IOREG_FILE="$(listing usb usb_mouse)")"
+check "a Magic Mouse: its pictures, with a click anywhere when its right-side click is off" "magic-mouse:whole" \
+  "$(pictures_auto "$(listing mm magic_mouse)")"
+check "and with the two sides when System Settings has a click on the right side" "magic-mouse:halves" \
+  "$(pictures_auto "$(listing mm magic_mouse)" BW_APP_MOUSE_BUTTON_MODE=TwoButton)"
+check "and when macOS does not say, Control-click, which works either way" "magic-mouse:whole" \
+  "$(pictures_auto "$(listing mm magic_mouse)" BW_APP_MOUSE_BUTTON_MODE=Other)"
+check "the first Magic Mouse is listed as an Apple Wireless Mouse and is one" "magic-mouse:whole" \
+  "$(pictures_auto "$(listing mm1 first_magic)")"
+check "a Magic Trackpad: the trackpad's pictures" "trackpad" "$(pictures_auto "$(listing mt magic_trackpad)")"
+check "a Magic Trackpad and a mouse: the Magic Trackpad" "trackpad" "$(pictures_auto "$(listing mtm usb_mouse magic_trackpad)")"
+check "a Magic Mouse before everything else" "magic-mouse:whole" \
+  "$(pictures_auto "$(listing all usb_mouse magic_trackpad magic_mouse)")"
+check "a keyboard that lists a pointer too is not a mouse: still the built-in trackpad" "trackpad" \
+  "$(pictures_auto "$(listing kb gaming_keyboard)")"
+check "a virtual pointer (a remote desktop, a key remapper) is passed over" "trackpad" "$(pictures_auto "$(listing virt virtual_pointer)")"
+only_keyboard >"$WORK/ioreg-keyboard.txt"
+check "a Mac that lists no pointing device (a desktop with only a keyboard) gets the mouse's pictures" "mouse" \
+  "$(pictures_auto "$WORK/ioreg-keyboard.txt")"
+: >"$WORK/ioreg-empty.txt"
+check "an empty listing gets the mouse's pictures" "mouse" "$(pictures_auto "$WORK/ioreg-empty.txt")"
+check "so does a listing that cannot be read" "mouse" "$(pictures_auto "$WORK/ioreg-missing.txt")"
+check "Automatic anywhere but a Mac is the mouse's pictures" "mouse" \
+  "$(pictures_given BW_APP_PLATFORM=Linux BW_APP_IOREG_FILE="$MACBOOK")"
+check "the log says so" "mouse (automatic: not a Mac)" "$(pictures_logged BW_APP_PLATFORM=Linux)"
+check "the folder of the sets is given to the game" "$PICTURES_DIR" "$(pictures_dir_given $MAC BW_APP_IOREG_FILE="$MACBOOK")"
+
+# What the player chooses in the settings is used as it is, whatever is plugged in.
+for want in original mouse trackpad magic-mouse; do
+  "$APP" --set pictures=$want >/dev/null 2>&1
+  expected="$want"; [ "$want" = magic-mouse ] && expected="magic-mouse:whole"
+  check "the app writes pictures=$want as CONTROL_PICTURES=$want, and reads it back" "$want $want" \
+    "$(conf_value CONTROL_PICTURES) $("$APP" --print 2>/dev/null | awk -F= '$1 == "pictures" { print $2 }')"
+  check "$want is given to the game whatever is plugged in" "$expected" "$(pictures_auto "$(listing usb usb_mouse)")"
+done
+"$APP" --set pictures=magic-mouse >/dev/null 2>&1
+check "a chosen Magic Mouse still follows how its second button is set up" "magic-mouse:halves" \
+  "$(pictures_auto "$MACBOOK" BW_APP_MOUSE_BUTTON_MODE=TwoButton)"
+"$APP" --set pictures=trackpad >/dev/null 2>&1
+check "a chosen set has no variant" "trackpad" "$(pictures_auto "$(listing mm magic_mouse)" BW_APP_MOUSE_BUTTON_MODE=TwoButton)"
+check "the log says it was chosen" "trackpad (chosen in the settings)" "$(pictures_logged $MAC BW_APP_IOREG_FILE="$MACBOOK")"
+"$APP" --set pictures=original >/dev/null 2>&1
+check "the original is given by name, so that an earlier copy is taken out of the overlay" "original" "$(pictures_auto "$MACBOOK")"
+check "values left in the environment by an earlier game are not kept" "original" \
+  "$(pictures_auto "$MACBOOK" BW_CONTROL_PICTURES=trackpad BW_CONTROL_PICTURES_VARIANT=whole)"
+check "nor a folder of the sets that is not this app's" "$PICTURES_DIR" \
+  "$(pictures_dir_given $MAC BW_APP_IOREG_FILE="$MACBOOK" BW_CONTROL_PICTURES_DIR=/nowhere)"
+"$APP" --set pictures=nonsense >/dev/null 2>&1
+check "the app refuses a pictures value that is not one of the five" "original" "$(conf_value CONTROL_PICTURES)"
+"$APP" --set pictures=Magic-Mouse >/dev/null 2>&1
+check "the app takes the value in any case and writes it lower case" "magic-mouse" "$(conf_value CONTROL_PICTURES)"
+"$APP" --set pictures=AUTO >/dev/null 2>&1
+check "auto is written as auto" "auto" "$(conf_value CONTROL_PICTURES)"
+check "other keys were kept through these saves" "$GAME $DISC" "$(conf_value GAME_DIR) $(conf_value DISC_DIR)"
+sed -i '' 's/^CONTROL_PICTURES=.*/CONTROL_PICTURES=TRACKPAD/' "$SUPPORT/settings.conf"
+check "a hand-edited CONTROL_PICTURES=TRACKPAD is read by the launcher as trackpad" "trackpad" "$(pictures_auto "$(listing usb usb_mouse)")"
+check "and by the app" "trackpad" "$("$APP" --print 2>/dev/null | awk -F= '$1 == "pictures" { print $2 }')"
+sed -i '' 's/^CONTROL_PICTURES=.*/CONTROL_PICTURES=bogus/' "$SUPPORT/settings.conf"
+check "a value that makes no sense is said, and read as Automatic" "yes trackpad" \
+  "$(words_run $MAC BW_APP_IOREG_FILE="$MACBOOK" | grep -q 'unknown CONTROL_PICTURES "bogus"' && echo yes) $(pictures_auto "$MACBOOK")"
+check "the app reads it as Automatic too" "auto" "$("$APP" --print 2>/dev/null | awk -F= '$1 == "pictures" { print $2 }')"
+sed -i '' '/^CONTROL_PICTURES=/d' "$SUPPORT/settings.conf"
+check "a file with no CONTROL_PICTURES (an earlier build's) is Automatic" "trackpad" "$(pictures_auto "$MACBOOK")"
+"$APP" --set pictures=trackpad >/dev/null 2>&1
+mv "$PICTURES_DIR" "$PICTURES_DIR.away"
+check "an app with no pictures in it gives the game its own, and says so" \
+  "original original (no trackpad pictures in this app, so the game's own (chosen in the settings))" \
+  "$(pictures_given $MAC BW_APP_IOREG_FILE="$MACBOOK") $(pictures_logged $MAC BW_APP_IOREG_FILE="$MACBOOK")"
+check "and gives it no folder of sets" "" "$(pictures_dir_given $MAC BW_APP_IOREG_FILE="$MACBOOK")"
+mv "$PICTURES_DIR.away" "$PICTURES_DIR"
+"$APP" --set pictures=auto >/dev/null 2>&1
+
+echo
 echo "== the game's own Options screen =="
 # The launcher gives the game the Screen and Resolution choices the Settings app lists, and the path
 # of the app to apply one with.
@@ -200,6 +397,59 @@ stale_none="$(env "${stale_env[@]}" HOME="$WORK/nowhere" BW_SETTINGS_BIN= BW_APP
   BW_APP_BUNDLE_ROOT="$BUNDLE/Contents" bash "$LAUNCHER" 2>&1 | awk '/^options menu:/')"
 check "and when no Settings app is found it is dropped, not kept" "options menu: none" "$stale_none"
 
+# The build puts a copy of the Settings program in the game's own Contents/Helpers, and the launcher
+# looks there first, so a game app that is moved on its own (or run from a place with nothing beside
+# it) still has its rows. Each case has its own folder, so none of them changes the others.
+echo
+echo "== the Settings program inside the game app =="
+HELPER_ROOT="$WORK/helper-case"
+mkdir -p "$HELPER_ROOT/Contents/Resources" "$HELPER_ROOT/Contents/Helpers"
+touch "$HELPER_ROOT/Contents/Resources/defaults.conf"
+cp "$APP" "$HELPER_ROOT/Contents/Helpers/BlackWhiteSettings"
+options_line() { # options_line BUNDLE_CONTENTS [VAR=value ...]: the dry run's "options menu:" line, with no Settings app to be found elsewhere
+  local contents="$1"; shift
+  env "$@" HOME="$WORK/nowhere" BW_SETTINGS_BIN= BW_APP_NO_DIALOG=1 BW_APP_DRYRUN=1 BW_APP_BUNDLE_ROOT="$contents" \
+    bash "$LAUNCHER" 2>&1 | awk '/^options menu:/'
+}
+check "the program in the game's own Helpers is found when there is no Settings app anywhere else" \
+  "options menu: $HELPER_ROOT/Contents/Helpers/BlackWhiteSettings (12 lines)" "$(options_line "$HELPER_ROOT/Contents")"
+check "... and when an earlier game left a menu and a tool in the environment" \
+  "options menu: $HELPER_ROOT/Contents/Helpers/BlackWhiteSettings (12 lines)" \
+  "$(options_line "$HELPER_ROOT/Contents" "${stale_env[@]}")"
+
+# Beside the game there is a Settings app as well: the game's own copy is the one used, and with
+# the copy gone (a build without it) the app beside the game is found as before.
+SIDE="$WORK/side-case"
+mkdir -p "$SIDE/Black & White.app/Contents/Resources" "$SIDE/Black & White.app/Contents/Helpers" \
+  "$SIDE/Black & White Settings.app/Contents/MacOS"
+cp "$APP" "$SIDE/Black & White.app/Contents/Helpers/BlackWhiteSettings"
+cp "$APP" "$SIDE/Black & White Settings.app/Contents/MacOS/BlackWhiteSettings"
+check "with a Settings app beside the game as well, the game's own copy is the one used" \
+  "options menu: $SIDE/Black & White.app/Contents/Helpers/BlackWhiteSettings (12 lines)" \
+  "$(options_line "$SIDE/Black & White.app/Contents")"
+rm -f "$SIDE/Black & White.app/Contents/Helpers/BlackWhiteSettings"
+check "without the game's own copy the Settings app beside the game is found" \
+  "options menu: $SIDE/Black & White.app/Contents/../../Black & White Settings.app/Contents/MacOS/BlackWhiteSettings (12 lines)" \
+  "$(options_line "$SIDE/Black & White.app/Contents")"
+
+# The log of each start says whether the game's Options screen was given its rows, and why not.
+logged_options() { # logged_options BUNDLE_CONTENTS: the "options menu:" line the launcher wrote in its log
+  local contents="$1" log
+  log="$(HOME="$WORK/nowhere" BW_SETTINGS_BIN= BW_APP_NO_DIALOG=1 BW_APP_DRYRUN=1 BW_APP_BUNDLE_ROOT="$contents" \
+    bash "$LAUNCHER" 2>&1 | awk '/^log:/ { sub(/^log: +/, ""); print }')"
+  awk '/^options menu:/' "$log" 2>/dev/null
+}
+check "the log says which Settings program the game's Options screen was given" \
+  "options menu: $HELPER_ROOT/Contents/Helpers/BlackWhiteSettings (12 lines)" "$(logged_options "$HELPER_ROOT/Contents")"
+check "the log says when there was none to be found" "options menu: none (no Settings program found)" \
+  "$(logged_options "$BUNDLE/Contents")"
+SILENT="$WORK/silent-case"
+mkdir -p "$SILENT/Contents/Resources" "$SILENT/Contents/Helpers"
+printf '#!/bin/sh\nexit 1\n' >"$SILENT/Contents/Helpers/BlackWhiteSettings"
+chmod +x "$SILENT/Contents/Helpers/BlackWhiteSettings"
+check "the log says when the program was found but gave no list (as one macOS refuses to run would)" \
+  "options menu: none ($SILENT/Contents/Helpers/BlackWhiteSettings gave no list)" "$(logged_options "$SILENT/Contents")"
+
 # A stand-in game app that writes its environment to a file when it is started. The Settings app
 # opens it for a restart; it must get the test's own switches and none of the launcher's values.
 FAKE="$WORK/Stand-in Game.app"
@@ -219,12 +469,12 @@ printf '#!/bin/bash\nenv | sort > "%s/stand-in-env.txt"\n' "$WORK" >"$FAKE/Conte
 chmod +x "$FAKE/Contents/MacOS/stand-in"
 if /usr/bin/codesign --force --sign - "$FAKE" >/dev/null 2>&1; then
   env "${stale_env[@]}" BW_SETTINGS_GAME_APP="$FAKE" BW_AUDIO=off BW_RENDER_SCALE=2 BW_FULLSCREEN=desktop \
-    BW_FPS_CAP=60 BW_CD_DIR=/old/disc BW_TEST_SWITCH=kept "$APP" --restart-game >/dev/null 2>&1
+    BW_FPS_CAP=60 BW_CD_DIR=/old/disc BW_KEY_NAMES=mac BW_MOUSE_WORDS=mac BW_TEST_SWITCH=kept "$APP" --restart-game >/dev/null 2>&1
   check "the restart command opens the game again" 0 "$?"
   for _ in $(seq 1 50); do [ -s "$WORK/stand-in-env.txt" ] && break; sleep 0.2; done
   opened_env="$(cat "$WORK/stand-in-env.txt" 2>/dev/null)"
   check "the game it opens is handed none of the launcher's values" "" \
-    "$(printf '%s\n' "$opened_env" | grep -E '^(BW_DISPLAY_MENU|BW_SETTINGS_TOOL|BW_SETTINGS_GAME_APP|BW_AUDIO|BW_RENDER_SCALE|BW_FULLSCREEN|BW_FPS_CAP|BW_CD_DIR)=')"
+    "$(printf '%s\n' "$opened_env" | grep -E '^(BW_DISPLAY_MENU|BW_SETTINGS_TOOL|BW_SETTINGS_GAME_APP|BW_AUDIO|BW_RENDER_SCALE|BW_FULLSCREEN|BW_FPS_CAP|BW_CD_DIR|BW_KEY_NAMES|BW_MOUSE_WORDS)=')"
   check "but it is handed the test's own switches" "BW_TEST_SWITCH=kept" \
     "$(printf '%s\n' "$opened_env" | grep -E '^BW_TEST_SWITCH=')"
 else

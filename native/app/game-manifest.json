@@ -8218,6 +8218,9 @@
    "sha256": "2a393be70fc107752c994b9272cb3e45ae366ecdfd19daf86adb328adb13c1d4",
    "from": "cab",
    "src": "TextScript_-_USA/InfoScript2.txt",
+   "src_alt": [
+    "TextScript_-_English/InfoScript2.txt"
+   ],
    "check": "any"
   },
   {

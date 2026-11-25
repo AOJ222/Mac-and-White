@@ -1,0 +1,176 @@
++-o AppleHIDTransportHIDDevice  <class AppleHIDTransportHIDDevice, id 0x10008eb72, registered, matched, active, busy 0 (6 ms), retain 10>
+  | {
+  |   "IOMatchedAtBoot" = Yes
+  |   "PrimaryUsagePage" = 1
+  |   "MaxInputReportSize" = 1752
+  |   "IOUserClientClass" = "IOHIDLibUserClient"
+  |   "Built-In" = Yes
+  |   "MaxFeatureReportSize" = 4097
+  |   "RequiresTCCAuthorization" = Yes
+  |   "Product" = "Apple Internal Keyboard / Trackpad"
+  |   "Transport" = "FIFO"
+  |   "IOPropertyMatch" = {"InterfaceType"="HID"}
+  |   "Manufacturer" = "Apple"
+  |   "IOPersonalityPublisher" = "com.apple.driver.AppleHIDTransport"
+  |   "DeviceUsagePairs" = ({"DeviceUsagePage"=1,"DeviceUsage"=2},{"DeviceUsagePage"=1,"DeviceUsage"=1},{"DeviceUsagePage"=13,"DeviceUsage"=5},{"DeviceUsagePage"=65280,"DeviceUsage"=12})
+  |   "ReportInterval" = 8000
+  |   "CFBundleIdentifier" = "com.apple.driver.AppleHIDTransport"
+  |   "MaxOutputReportSize" = 1
+  |   "IOProviderClass" = "AppleHIDTransportInterface"
+  |   "IOReportLegendPublic" = Yes
+  |   "IOClass" = "AppleHIDTransportHIDDevice"
+  |   "CFBundleIdentifierKernel" = "com.apple.driver.AppleHIDTransport"
+  |   "PrimaryUsage" = 2
+  |   "IOMatchCategory" = "IODefaultMatchCategory"
+  |   "FirstInputReceived" = Yes
+  |   "IOProbeScore" = 0
+  | }
+  | 
+  +-o IOHIDInterface  <class IOHIDInterface, id 0x10008eb75, registered, matched, active, busy 0 (5 ms), retain 8>
+  | | {
+  | |   "MaxOutputReportSize" = 1
+  | |   "Product" = "Apple Internal Keyboard / Trackpad"
+  | |   "PrimaryUsage" = 2
+  | |   "IODEXTMatchCount" = 1
+  | |   "DeviceUsagePairs" = ({"DeviceUsagePage"=1,"DeviceUsage"=2},{"DeviceUsagePage"=1,"DeviceUsage"=1},{"DeviceUsagePage"=13,"DeviceUsage"=5},{"DeviceUsagePage"=65280,"DeviceUsage"=12})
+  | |   "Transport" = "FIFO"
+  | |   "ReportInterval" = 8000
+  | |   "Built-In" = Yes
+  | |   "Manufacturer" = "Apple"
+  | |   "PrimaryUsagePage" = 1
+  | |   "MaxFeatureReportSize" = 4097
+  | |   "MaxInputReportSize" = 1752
+  | | }
+  | | 
++-o AppleHIDTransportHIDDevice  <class AppleHIDTransportHIDDevice, id 0x10008eb24, registered, matched, active, busy 0 (291 ms), retain 8>
+  | {
+  |   "IOMatchedAtBoot" = Yes
+  |   "PrimaryUsagePage" = 1
+  |   "MaxInputReportSize" = 65
+  |   "IOUserClientClass" = "IOHIDLibUserClient"
+  |   "Built-In" = Yes
+  |   "MaxFeatureReportSize" = 4097
+  |   "RequiresTCCAuthorization" = Yes
+  |   "Product" = "Apple Internal Keyboard / Trackpad"
+  |   "Transport" = "FIFO"
+  |   "IOPropertyMatch" = {"InterfaceType"="HID"}
+  |   "Manufacturer" = "Apple"
+  |   "IOPersonalityPublisher" = "com.apple.driver.AppleHIDTransport"
+  |   "DeviceUsagePairs" = ({"DeviceUsagePage"=1,"DeviceUsage"=6},{"DeviceUsagePage"=12,"DeviceUsage"=1},{"DeviceUsagePage"=65280,"DeviceUsage"=6})
+  |   "ReportInterval" = 8000
+  |   "CFBundleIdentifier" = "com.apple.driver.AppleHIDTransport"
+  |   "MaxOutputReportSize" = 2
+  |   "IOProviderClass" = "AppleHIDTransportInterface"
+  |   "IOReportLegendPublic" = Yes
+  |   "IOClass" = "AppleHIDTransportHIDDevice"
+  |   "CFBundleIdentifierKernel" = "com.apple.driver.AppleHIDTransport"
+  |   "PrimaryUsage" = 6
+  |   "DeviceOpenedByEventSystem" = Yes
+  |   "IOMatchCategory" = "IODefaultMatchCategory"
+  |   "FirstInputReceived" = Yes
+  |   "IOProbeScore" = 0
+  | }
+  | 
+  +-o IOHIDInterface  <class IOHIDInterface, id 0x10008eb67, registered, matched, active, busy 0 (242 ms), retain 9>
+    | {
+    |   "MaxOutputReportSize" = 2
+    |   "DeviceOpenedByEventSystem" = Yes
+    |   "Product" = "Apple Internal Keyboard / Trackpad"
+    |   "PrimaryUsage" = 6
+    |   "IODEXTMatchCount" = 1
+    |   "DeviceUsagePairs" = ({"DeviceUsagePage"=1,"DeviceUsage"=6},{"DeviceUsagePage"=12,"DeviceUsage"=1},{"DeviceUsagePage"=65280,"DeviceUsage"=6})
+    |   "Transport" = "FIFO"
+    |   "ReportInterval" = 8000
+    |   "Built-In" = Yes
+    |   "Manufacturer" = "Apple"
+    |   "PrimaryUsagePage" = 1
+    |   "MaxFeatureReportSize" = 4097
+    |   "MaxInputReportSize" = 65
+    | }
+    | 
++-o AppleCS42L84Mikey  <class AppleCS42L84Mikey, id 0x1000007da, registered, matched, active, busy 0 (486 ms), retain 9>
+  | {
+  |   "AppleVendorSupported" = Yes
+  |   "Transport" = "Audio"
+  |   "HIDDefaultBehavior" = Yes
+  |   "Built-In" = Yes
+  |   "MaxInputReportSize" = 1
+  |   "IOReportLegendPublic" = Yes
+  |   "Manufacturer" = "Apple"
+  |   "Product" = "Headset"
+  |   "DeviceUsagePairs" = ({"DeviceUsagePage"=12,"DeviceUsage"=1})
+  |   "MaxOutputReportSize" = 0
+  |   "IOUserClientClass" = "IOHIDLibUserClient"
+  |   "PrimaryUsage" = 1
+  |   "DeviceTypeHint" = "Headset"
+  |   "ReportInterval" = 8000
+  |   "PrimaryUsagePage" = 12
+  |   "DeviceOpenedByEventSystem" = Yes
+  |   "MaxFeatureReportSize" = 0
+  | }
+  | 
+  +-o IOHIDInterface  <class IOHIDInterface, id 0x1000007ea, registered, matched, active, busy 0 (479 ms), retain 10>
+    | {
+    |   "MaxOutputReportSize" = 0
+    |   "Built-In" = Yes
+    |   "DeviceOpenedByEventSystem" = Yes
+    |   "Product" = "Headset"
+    |   "PrimaryUsage" = 1
+    |   "IODEXTMatchCount" = 1
+    |   "DeviceUsagePairs" = ({"DeviceUsagePage"=12,"DeviceUsage"=1})
+    |   "Transport" = "Audio"
+    |   "ReportInterval" = 8000
+    |   "HIDDefaultBehavior" = Yes
+    |   "Manufacturer" = "Apple"
+    |   "PrimaryUsagePage" = 12
+    |   "MaxFeatureReportSize" = 0
+    |   "MaxInputReportSize" = 1
+    | }
+    | 
++-o AppleSPUHIDDevice  <class AppleSPUHIDDevice, id 0x1000007f9, registered, matched, active, busy 0 (234 ms), retain 7>
+  | {
+  |   "IOMatchedAtBoot" = Yes
+  |   "PrimaryUsagePage" = 65280
+  |   "MaxInputReportSize" = 22
+  |   "IOUserClientClass" = "IOHIDLibUserClient"
+  |   "VendorID" = 1452
+  |   "Built-In" = Yes
+  |   "MaxFeatureReportSize" = 0
+  |   "Product" = "accel"
+  |   "Transport" = "SPU"
+  |   "Manufacturer" = "Apple"
+  |   "ProductID" = 33028
+  |   "IOPersonalityPublisher" = "com.apple.driver.AppleSPU"
+  |   "RegisterService" = No
+  |   "DeviceUsagePairs" = ({"DeviceUsagePage"=65280,"DeviceUsage"=3})
+  |   "ReportInterval" = 8000
+  |   "CFBundleIdentifier" = "com.apple.driver.AppleSPU"
+  |   "MaxOutputReportSize" = 0
+  |   "IOProviderClass" = "AppleSPUHIDInterface"
+  |   "IOReportLegendPublic" = Yes
+  |   "IOClass" = "AppleSPUHIDDevice"
+  |   "CFBundleIdentifierKernel" = "com.apple.driver.AppleSPU"
+  |   "PrimaryUsage" = 3
+  |   "DeviceOpenedByEventSystem" = No
+  |   "IOMatchCategory" = "IODefaultMatchCategory"
+  |   "IOProbeScore" = 0
+  | }
+  | 
+  +-o IOHIDInterface  <class IOHIDInterface, id 0x100000841, registered, matched, active, busy 0 (230 ms), retain 8>
+    | {
+    |   "MaxOutputReportSize" = 0
+    |   "Built-In" = Yes
+    |   "DeviceOpenedByEventSystem" = No
+    |   "VendorID" = 1452
+    |   "Product" = "accel"
+    |   "PrimaryUsage" = 3
+    |   "ProductID" = 33028
+    |   "DeviceUsagePairs" = ({"DeviceUsagePage"=65280,"DeviceUsage"=3})
+    |   "Transport" = "SPU"
+    |   "ReportInterval" = 8000
+    |   "Manufacturer" = "Apple"
+    |   "PrimaryUsagePage" = 65280
+    |   "MaxFeatureReportSize" = 0
+    |   "MaxInputReportSize" = 22
+    | }
+    | 
