@@ -91,8 +91,8 @@ settings app, the manifest the game is checked against, and the tests
 ## Status
 
 - **1.00 build (an unpatched copy):** single-player is playable; Lands 1–5 run, and key
-  moments are covered by turn-by-turn parity checks against the original game. The game is
-  also checked by hand during development. A full start-to-finish campaign run is the
+  moments are covered by turn-by-turn parity checks against the original game. 
+  The game is checked by hand during development. A full start-to-finish campaign run is the
   current testing focus.
 - **Fan Patch 1.42 build (patched copies):** new in 0.3.0. Set-up from 1.20 and Fan Patch
   1.42 copies has been run, and both started and played the intro. The turn-by-turn checks
