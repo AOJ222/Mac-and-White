@@ -128,11 +128,28 @@ settings app, the manifest the game is checked against, and the tests
   builds and wherever the game app is put; the Settings app's window has no volume row.
   (In 0.3.0 the Fan Patch 1.42 build had none of these rows, and the 1.00 build had them
   only with the Settings app beside the game app.)
+- The window's green button takes the game into macOS's own full screen and back, and the window can be
+  resized by dragging its edges: the picture is fitted into whatever size the window then has, so a larger
+  window shows the same picture bigger, not at a higher resolution. The game itself is told nothing, and the
+  Options screen's own Screen row is separate: the green button does not change it. Tried in scripted runs of
+  both builds that asked the window to go into full screen and out again (the call the button makes) and
+  photographed it: the picture filled the full-screen window, the pointer lines of a run opened the Options
+  screen's Controls page there, and the window came back at the size it had. The checks did not click the
+  button with a real mouse, drag a window edge or use the menu bar's Toggle Full Screen.
 - The Options screen's Controls page and the game's hints word keys and mouse buttons as a
   Mac does (Command, Option, Delete, Return; Click, Right-Click, Scroll Up), and draw the small
   pictures beside each control for the pointing device in use: the built-in trackpad, a
   Magic Mouse or a mouse. The Settings app's "Key and mouse names" and "Control pictures"
   choose these; the game's own words and pictures can be kept.
+- In the Fan Patch 1.42 build the Controls page also has a **Control Pictures** row, under its list of
+  actions, whose arrows step through Automatic, Original game, Mouse, Magic Mouse and Trackpad: the pictures
+  change at once, with no restart, and the choice is kept for the next start; it is the same choice as the
+  Settings app's "Control pictures". The 1.00 build's Controls page has no such row (the Settings app makes
+  the choice for it). Shown in scripted runs of the Fan Patch 1.42 build with the game window hidden: the
+  arrows stepped through all five choices (a walk of eight steps showed four different sets of pictures, and
+  Automatic drew the trackpad's), Automatic drew the Magic Mouse's pictures when a Magic Mouse was listed, and
+  a restart began on the choice that had been kept. The checks did not use the row with a real mouse, or with
+  a real Magic Mouse or a second mouse.
 - The main menu's Save / Load opens a page of its own, with Save, Load and Delete tabs and the
   game's save slots, so a game can be saved and loaded without going into the Temple. On the
   Save tab each saved game has a small Rename button, which puts the game's own text box over
@@ -147,9 +164,13 @@ settings app, the manifest the game is checked against, and the tests
   downloads it, checks it (a signature made with a key built into the app, the zip's size and
   SHA-256, and the two apps inside it) and replaces the two apps, the old ones going to the Trash.
   Nothing is looked up or changed until you press a button, and the game folder, the settings and
-  the saved games are never touched. It has not been tried against GitHub itself: every check used
-  a stand-in releases page, and this is the first release that has the button, so there is no
-  newer one to find yet.
+  the saved games are never touched. On 25 November, on GitHub's own releases page, a scratch copy of the
+  0.4.0 apps (changed to say 0.3.9) found 0.4.0, downloaded it and replaced itself with it. Before this
+  release went up, the apps people had (0.4.0, unpacked from the published zip) updated themselves to this
+  build from a stand-in releases page, and 270 checks on the packaged Settings app covered the refusals (a
+  wrong signature, size or checksum; a version that is not newer; apps that are not the ones announced; the
+  game being open) and an update that fails halfway. These checks ran the Settings app's command-line options,
+  not the button in its window, which was not pressed with a real mouse.
 - Tried on one Mac only (see Requirements).
 - Known limits are listed in `native/app/README.md` and `native/NOT-ORIGINAL.md`.
 

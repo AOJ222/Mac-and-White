@@ -25,8 +25,11 @@
 //   --list-resolutions          prints the Resolution list as the window shows it, with the
 //                               resolution= value --set takes for each
 //   --game-menu                 prints the Screen and Resolution choices as the game's own Options
-//                               screen shows them (plain ASCII, one tab-separated line each, then
-//                               the current choices); launcher.sh hands this to the game
+//                               screen shows them, and the Control pictures choices its Controls
+//                               screen shows (plain ASCII, one tab-separated line each, then the
+//                               current choices); launcher.sh hands this to the game. With
+//                               BW_CONTROL_PICTURES_AUTO set to the set Automatic gives on this Mac
+//                               (launcher.sh does), Automatic is named by it: "Automatic (Trackpad)"
 //   --restart-game              after --set: quits the running game the way Cmd-Q does (it saves as it
 //                               ends) and opens it again, which is what the game's Options screen
 //                               asks for when a new Resolution is chosen (a Screen choice there is
@@ -908,7 +911,7 @@ enum Command {
     /// ASCII: `screen`, `resolution` and `current` lines, each with tabs between its parts. The names
     /// are the window's, so the two say the same thing; the display's mode switch is offered only
     /// where the file already asks for it, as in the window.
-    static func menuLines(_ s: Settings, display: Display) -> [String] {
+    static func menuLines(_ s: Settings, display: Display, automatic: String? = nil) -> [String] {
         func ascii(_ t: String) -> String {
             t.replacingOccurrences(of: "×", with: "x").replacingOccurrences(of: "–", with: "-")
         }
@@ -916,9 +919,29 @@ enum Command {
         if s.screen == .exclusive { screens.append(.exclusive) }
         var lines = screens.map { "screen\t\($0.rawValue)\t\(ascii($0.gameTitle))" }
         lines += pictureChoices(s).map { "resolution\t\(token($0))\t\(ascii(s.resolutionTitle($0, on: display)))" }
+        lines += pictureMenuLines(automatic: automatic)
+        // The Controls page's choice comes before the two the Options page reads, which stay the last two.
+        lines.append("current\tpictures\t\(s.controlPictures.rawValue)")
         lines.append("current\tscreen\t\(s.screen.rawValue)")
         lines.append("current\tresolution\t\(token(s.picture))")
         return lines
+    }
+
+    /// The Control pictures choices as the game's Controls screen offers them, one `pictures` line each
+    /// (the word `--set pictures=` takes, then the window's name): Automatic, the game's own, then the three
+    /// devices. `automatic` is the set Automatic gives on this Mac, which launcher.sh works out and hands
+    /// over (BW_CONTROL_PICTURES_AUTO), so that the screen can say which: "Automatic (Trackpad)". With none,
+    /// or a word that is not one of the devices' sets, it is plain Automatic.
+    static func pictureMenuLines(automatic: String?) -> [String] {
+        var device: ControlPictures? = nil
+        if let a = automatic.flatMap({ ControlPictures(rawValue: $0.lowercased()) }),
+           a == .mouse || a == .magicMouse || a == .trackpad {
+            device = a
+        }
+        return ControlPictures.allCases.map { p in
+            if p == .automatic, let d = device { return "pictures\t\(p.rawValue)\tAutomatic (\(d.title))" }
+            return "pictures\t\(p.rawValue)\t\(p.title)"
+        }
     }
 
     /// Quits the running game the way Cmd-Q does, waits for it to end (it saves as it ends), and opens
@@ -957,7 +980,8 @@ enum Command {
             listResolutions(SettingsModel.readSettings(), display: display)
             return 0
         case "--game-menu":
-            menuLines(SettingsModel.readSettings(), display: display).forEach(say)
+            menuLines(SettingsModel.readSettings(), display: display,
+                      automatic: Locations.environment["BW_CONTROL_PICTURES_AUTO"]).forEach(say)
             return 0
         case "--restart-game":
             return restartGame()
@@ -1231,6 +1255,34 @@ enum SelfTest {
         check(Command.menuLines(odd, display: display).contains("resolution\t1366x768\t2732 x 1536 - set in the file"),
               "a size the file holds that the list does not offer is in the game's menu too")
 
+        // The game's Controls screen: the Control pictures choices
+        check(menu.filter { $0.hasPrefix("pictures\t") }
+                == ["pictures\tauto\tAutomatic", "pictures\toriginal\tOriginal game", "pictures\tmouse\tMouse",
+                    "pictures\tmagic-mouse\tMagic Mouse", "pictures\ttrackpad\tTrackpad"],
+              "the game's menu offers the five Control pictures choices, named as the window names them: \(menu)")
+        check(menu.contains("current\tpictures\tauto") && menu.filter { $0.hasPrefix("current\t") }.count == 3,
+              "the game's menu says which Control pictures choice is in use: Automatic in a file that does not say")
+        for chosen in ControlPictures.allCases {
+            var p = auto
+            p.controlPictures = chosen
+            check(Command.menuLines(p, display: display).contains("current\tpictures\t\(chosen.rawValue)"),
+                  "the game's menu says \(chosen.rawValue) when the file does")
+        }
+        let named: [(String?, String)] = [("trackpad", "Automatic (Trackpad)"), ("magic-mouse", "Automatic (Magic Mouse)"),
+                                          ("mouse", "Automatic (Mouse)"), ("Trackpad", "Automatic (Trackpad)"),
+                                          (nil, "Automatic"), ("", "Automatic"), ("auto", "Automatic"),
+                                          ("original", "Automatic"), ("touchpad", "Automatic")]
+        for (given, title) in named {
+            check(Command.menuLines(auto, display: display, automatic: given)
+                    .contains("pictures\tauto\t\(title)"),
+                  "Automatic is named \"\(title)\" when the launcher found \(given ?? "nothing")")
+        }
+        check(Command.menuLines(auto, display: display, automatic: "trackpad")
+                .filter({ $0.hasPrefix("pictures\t") && !$0.hasPrefix("pictures\tauto\t") })
+                == menu.filter({ $0.hasPrefix("pictures\t") && !$0.hasPrefix("pictures\tauto\t") }),
+              "only Automatic's name changes with what the launcher found")
+        check(Command.menuLines(auto, display: display, automatic: "trackpad").allSatisfy { $0.unicodeScalars.allSatisfy { $0.isASCII } },
+              "the game's menu is plain ASCII with Automatic's device named too")
         UpdateSelfTest.run()
 
         Command.say(failures == 0 ? "all checks passed" : "\(failures) checks failed")

@@ -257,14 +257,14 @@ gaming_keyboard() { hid "Gaming Keyboard" 1 6 No USB; hid "Gaming Keyboard" 1 2 
 virtual_pointer() { hid "Karabiner DriverKit VirtualHIDPointing" 1 2 No Virtual; }
 only_keyboard()  { hid "Magic Keyboard" 1 6 No Bluetooth; }
 
-pictures_given() { # pictures_given [VAR=value ...]: "set", or "set:variant", as the dry run says the game is given them
+pictures_given() { # pictures_given [VAR=value ...]: "set", or "magic-mouse:variant", as the dry run says the game is given them
   words_run "$@" | awk '/^environment:/ {
     s = ""; v = ""
     for (i = 1; i <= NF; i++) {
       if ($i ~ /^BW_CONTROL_PICTURES=/) { s = $i; sub(/^[^=]*=/, "", s) }
       if ($i ~ /^BW_CONTROL_PICTURES_VARIANT=/) { v = $i; sub(/^[^=]*=/, "", v) }
     }
-    printf "%s%s", s, (v != "" ? ":" v : "") }'
+    printf "%s%s", s, (v != "" && s == "magic-mouse" ? ":" v : "") }'
 }
 pictures_dir_given() { # the folder of the sets, as the dry run says the game is given it
   words_run "$@" | awk '/^environment:/ { for (i = 1; i <= NF; i++) if ($i ~ /^BW_CONTROL_PICTURES_DIR=/) { s = $i; sub(/^[^=]*=/, "", s); printf "%s", s } }'
@@ -361,13 +361,76 @@ check "and gives it no folder of sets" "" "$(pictures_dir_given $MAC BW_APP_IORE
 mv "$PICTURES_DIR.away" "$PICTURES_DIR"
 "$APP" --set pictures=auto >/dev/null 2>&1
 
+# The game's own Controls screen lets the player change the pictures while the game runs. It names
+# Automatic by what it is on this Mac and, for a switch to the Magic Mouse's pictures, needs to know how
+# that mouse is set up, whatever the file chose; so the launcher always works both out and gives them.
+pictures_env() { # pictures_env NAME [VAR=value ...]: a variable as the dry run lists it for the game, "-" when it is not
+  local name="$1"; shift
+  words_run "$@" | awk -v n="$name" '/^environment:/ {
+    v = "-"
+    for (i = 1; i <= NF; i++) if (index($i, n "=") == 1) { v = $i; sub(/^[^=]*=/, "", v) }
+    printf "%s", v }'
+}
+"$APP" --set pictures=original >/dev/null 2>&1
+check "Automatic's set is given to the game when the original's pictures are chosen: the trackpad on a MacBook" "trackpad" \
+  "$(pictures_env BW_CONTROL_PICTURES_AUTO $MAC BW_APP_IOREG_FILE="$MACBOOK")"
+check "... with a mouse plugged in: the mouse" "mouse" \
+  "$(pictures_env BW_CONTROL_PICTURES_AUTO $MAC BW_APP_IOREG_FILE="$(listing usb usb_mouse)")"
+check "... with a Magic Mouse: the Magic Mouse" "magic-mouse" \
+  "$(pictures_env BW_CONTROL_PICTURES_AUTO $MAC BW_APP_IOREG_FILE="$(listing mm magic_mouse)")"
+check "... with a Magic Trackpad: the trackpad" "trackpad" \
+  "$(pictures_env BW_CONTROL_PICTURES_AUTO $MAC BW_APP_IOREG_FILE="$(listing mt magic_trackpad)")"
+check "... anywhere but a Mac: the mouse" "mouse" \
+  "$(pictures_env BW_CONTROL_PICTURES_AUTO BW_APP_PLATFORM=Linux BW_APP_IOREG_FILE="$MACBOOK")"
+check "... on a Mac that lists no pointing device: the mouse" "mouse" \
+  "$(pictures_env BW_CONTROL_PICTURES_AUTO $MAC BW_APP_IOREG_FILE="$WORK/ioreg-keyboard.txt")"
+for want in mouse magic-mouse trackpad auto; do
+  "$APP" --set pictures=$want >/dev/null 2>&1
+  check "Automatic's set is the same whatever is chosen ($want)" "trackpad" \
+    "$(pictures_env BW_CONTROL_PICTURES_AUTO $MAC BW_APP_IOREG_FILE="$MACBOOK")"
+done
+"$APP" --set pictures=trackpad >/dev/null 2>&1
+check "a value left in the environment by an earlier game is not kept" "trackpad" \
+  "$(pictures_env BW_CONTROL_PICTURES_AUTO $MAC BW_APP_IOREG_FILE="$MACBOOK" BW_CONTROL_PICTURES_AUTO=original)"
+check "how a Magic Mouse is set up is given too, when another set is chosen: whole" "whole" \
+  "$(pictures_env BW_CONTROL_PICTURES_VARIANT $MAC BW_APP_IOREG_FILE="$MACBOOK")"
+check "... with a click on its right side set up: halves" "halves" \
+  "$(pictures_env BW_CONTROL_PICTURES_VARIANT BW_APP_PLATFORM=Darwin BW_APP_MOUSE_BUTTON_MODE=TwoButton BW_APP_IOREG_FILE="$MACBOOK")"
+check "... and when macOS does not say: whole" "whole" \
+  "$(pictures_env BW_CONTROL_PICTURES_VARIANT BW_APP_PLATFORM=Darwin BW_APP_MOUSE_BUTTON_MODE=Other BW_APP_IOREG_FILE="$MACBOOK")"
+check "a value left in the environment by an earlier game is not kept here either" "whole" \
+  "$(pictures_env BW_CONTROL_PICTURES_VARIANT $MAC BW_APP_IOREG_FILE="$MACBOOK" BW_CONTROL_PICTURES_VARIANT=halves)"
+check "what the start gets is still the chosen set, with the variant only for a Magic Mouse" "trackpad" \
+  "$(pictures_given BW_APP_PLATFORM=Darwin BW_APP_MOUSE_BUTTON_MODE=TwoButton BW_APP_IOREG_FILE="$MACBOOK")"
+"$APP" --set pictures=auto >/dev/null 2>&1
+
+# The Settings program is told what Automatic is when the launcher asks it for the game's menu.
+ENVTOOL="$WORK/envtool"
+cat >"$ENVTOOL" <<'TOOL'
+#!/bin/sh
+printf '%s' "${BW_CONTROL_PICTURES_AUTO-unset}" >"$BW_TEST_TOOL_ENV"
+printf 'current\tscreen\twindow\n'
+TOOL
+chmod +x "$ENVTOOL"
+tool_told_auto() { # tool_told_auto [VAR=value ...]: Automatic's set as the launcher passed it to the Settings program
+  rm -f "$WORK/tool-env"
+  env "$@" BW_TEST_TOOL_ENV="$WORK/tool-env" BW_SETTINGS_BIN="$ENVTOOL" BW_APP_NO_DIALOG=1 BW_APP_DRYRUN=1 \
+    BW_APP_BUNDLE_ROOT="$BUNDLE/Contents" bash "$LAUNCHER" >/dev/null 2>&1
+  cat "$WORK/tool-env" 2>/dev/null
+}
+check "the Settings program is told Automatic's set when it is asked for the game's menu" "trackpad" \
+  "$(tool_told_auto $MAC BW_APP_IOREG_FILE="$MACBOOK")"
+check "... a mouse's, with a mouse plugged in" "mouse" "$(tool_told_auto $MAC BW_APP_IOREG_FILE="$(listing usb usb_mouse)")"
+check "... and not a stale one from an earlier game" "trackpad" \
+  "$(tool_told_auto $MAC BW_APP_IOREG_FILE="$MACBOOK" BW_CONTROL_PICTURES_AUTO=original)"
+
 echo
 echo "== the game's own Options screen =="
 # The launcher gives the game the Screen and Resolution choices the Settings app lists, and the path
 # of the app to apply one with.
 menu_line="$(printf '%s\n' "$dry" | awk '/^options menu:/')"
-check "the launcher finds the Settings app and the game is given its list (8 sizes, 2 screens, 2 current)" \
-  "options menu: $APP (12 lines)" "$menu_line"
+check "the launcher finds the Settings app and the game is given its list (8 sizes, 2 screens, 5 pictures, 3 current)" \
+  "options menu: $APP (18 lines)" "$menu_line"
 none="$(HOME="$WORK/nowhere" BW_SETTINGS_BIN= BW_APP_NO_DIALOG=1 BW_APP_DRYRUN=1 BW_APP_BUNDLE_ROOT="$BUNDLE/Contents" \
   bash "$LAUNCHER" 2>&1 | awk '/^options menu:/')"
 check "with no Settings app to be found the game is given no list (its Options screen is the original)" \
@@ -381,9 +444,21 @@ check "the menu names 1920x1200 by what is drawn, as the window does" "3840 x 24
   "$(printf '%s\n' "$menu" | awk -F'\t' '$1 == "resolution" && $2 == "1920x1200" { print $3 }')"
 check "every line of the menu is plain ASCII, as the game's font needs" 0 \
   "$(printf '%s\n' "$menu" | LC_ALL=C grep -c -v '^[ -~	]*$')"
+check "the menu offers the five Control pictures choices, in this order, named as the window names them" \
+  "auto=Automatic original=Original game mouse=Mouse magic-mouse=Magic Mouse trackpad=Trackpad" \
+  "$(printf '%s\n' "$menu" | awk -F'\t' '$1 == "pictures" { printf "%s%s=%s", sep, $2, $3; sep = " " }')"
+check "the menu's current Control pictures choice is the file's (Automatic: the file says auto)" auto \
+  "$(printf '%s\n' "$menu" | awk -F'\t' '$1 == "current" && $2 == "pictures" { print $3 }')"
+check "with BW_CONTROL_PICTURES_AUTO the menu names Automatic by it" "Automatic (Trackpad)" \
+  "$(BW_CONTROL_PICTURES_AUTO=trackpad "$APP" --game-menu 2>/dev/null | awk -F'\t' '$1 == "pictures" && $2 == "auto" { print $3 }')"
+for want in original mouse magic-mouse trackpad auto; do
+  "$APP" --set pictures=$want >/dev/null 2>&1
+  check "after a save of pictures=$want the menu's current choice is $want" "$want" \
+    "$("$APP" --game-menu 2>/dev/null | awk -F'\t' '$1 == "current" && $2 == "pictures" { print $3 }')"
+done
 "$APP" --set screen=window resolution=1280x720 sharpness=auto >/dev/null 2>&1
 check "after a save the menu's current choices are the new ones" "window 1280x720" \
-  "$("$APP" --game-menu 2>/dev/null | awk -F'\t' '$1 == "current" { printf "%s%s", sep, $3; sep = " " }')"
+  "$("$APP" --game-menu 2>/dev/null | awk -F'\t' '$1 == "current" && $2 != "pictures" { printf "%s%s", sep, $3; sep = " " }')"
 
 # A game that the Settings app opens again for a restart can be handed the values of the game that
 # asked for it. They describe the settings that game started with, so the launcher works them out
@@ -392,7 +467,7 @@ stale_env=(BW_DISPLAY_MENU=$'current\tscreen\tdesktop' BW_SETTINGS_TOOL=/old/too
 stale="$(env "${stale_env[@]}" BW_SETTINGS_BIN="$APP" BW_APP_NO_DIALOG=1 BW_APP_DRYRUN=1 BW_APP_BUNDLE_ROOT="$BUNDLE/Contents" \
   bash "$LAUNCHER" 2>&1 | awk '/^options menu:/')"
 check "a menu left in the environment by an earlier game is worked out again, not kept" \
-  "options menu: $APP (12 lines)" "$stale"
+  "options menu: $APP (18 lines)" "$stale"
 stale_none="$(env "${stale_env[@]}" HOME="$WORK/nowhere" BW_SETTINGS_BIN= BW_APP_NO_DIALOG=1 BW_APP_DRYRUN=1 \
   BW_APP_BUNDLE_ROOT="$BUNDLE/Contents" bash "$LAUNCHER" 2>&1 | awk '/^options menu:/')"
 check "and when no Settings app is found it is dropped, not kept" "options menu: none" "$stale_none"
@@ -412,9 +487,9 @@ options_line() { # options_line BUNDLE_CONTENTS [VAR=value ...]: the dry run's "
     bash "$LAUNCHER" 2>&1 | awk '/^options menu:/'
 }
 check "the program in the game's own Helpers is found when there is no Settings app anywhere else" \
-  "options menu: $HELPER_ROOT/Contents/Helpers/BlackWhiteSettings (12 lines)" "$(options_line "$HELPER_ROOT/Contents")"
+  "options menu: $HELPER_ROOT/Contents/Helpers/BlackWhiteSettings (18 lines)" "$(options_line "$HELPER_ROOT/Contents")"
 check "... and when an earlier game left a menu and a tool in the environment" \
-  "options menu: $HELPER_ROOT/Contents/Helpers/BlackWhiteSettings (12 lines)" \
+  "options menu: $HELPER_ROOT/Contents/Helpers/BlackWhiteSettings (18 lines)" \
   "$(options_line "$HELPER_ROOT/Contents" "${stale_env[@]}")"
 
 # Beside the game there is a Settings app as well: the game's own copy is the one used, and with
@@ -425,11 +500,11 @@ mkdir -p "$SIDE/Black & White.app/Contents/Resources" "$SIDE/Black & White.app/C
 cp "$APP" "$SIDE/Black & White.app/Contents/Helpers/BlackWhiteSettings"
 cp "$APP" "$SIDE/Black & White Settings.app/Contents/MacOS/BlackWhiteSettings"
 check "with a Settings app beside the game as well, the game's own copy is the one used" \
-  "options menu: $SIDE/Black & White.app/Contents/Helpers/BlackWhiteSettings (12 lines)" \
+  "options menu: $SIDE/Black & White.app/Contents/Helpers/BlackWhiteSettings (18 lines)" \
   "$(options_line "$SIDE/Black & White.app/Contents")"
 rm -f "$SIDE/Black & White.app/Contents/Helpers/BlackWhiteSettings"
 check "without the game's own copy the Settings app beside the game is found" \
-  "options menu: $SIDE/Black & White.app/Contents/../../Black & White Settings.app/Contents/MacOS/BlackWhiteSettings (12 lines)" \
+  "options menu: $SIDE/Black & White.app/Contents/../../Black & White Settings.app/Contents/MacOS/BlackWhiteSettings (18 lines)" \
   "$(options_line "$SIDE/Black & White.app/Contents")"
 
 # The log of each start says whether the game's Options screen was given its rows, and why not.
@@ -440,7 +515,7 @@ logged_options() { # logged_options BUNDLE_CONTENTS: the "options menu:" line th
   awk '/^options menu:/' "$log" 2>/dev/null
 }
 check "the log says which Settings program the game's Options screen was given" \
-  "options menu: $HELPER_ROOT/Contents/Helpers/BlackWhiteSettings (12 lines)" "$(logged_options "$HELPER_ROOT/Contents")"
+  "options menu: $HELPER_ROOT/Contents/Helpers/BlackWhiteSettings (18 lines)" "$(logged_options "$HELPER_ROOT/Contents")"
 check "the log says when there was none to be found" "options menu: none (no Settings program found)" \
   "$(logged_options "$BUNDLE/Contents")"
 SILENT="$WORK/silent-case"

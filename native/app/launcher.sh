@@ -24,8 +24,8 @@
 # BW_APP_MOUSE_BUTTON_MODE (OneButton or TwoButton) replaces the Magic Mouse's setting in macOS, for the
 # automatic CONTROL_PICTURES).
 # Any other BW_* variable in the environment goes on to the game, except BW_KEY_NAMES and BW_MOUSE_WORDS,
-# which are worked out from CONTROL_WORDS at each start, and BW_CONTROL_PICTURES, BW_CONTROL_PICTURES_VARIANT
-# and BW_CONTROL_PICTURES_DIR, which are worked out from CONTROL_PICTURES.
+# which are worked out from CONTROL_WORDS at each start, and BW_CONTROL_PICTURES, BW_CONTROL_PICTURES_AUTO,
+# BW_CONTROL_PICTURES_VARIANT and BW_CONTROL_PICTURES_DIR, which are worked out from CONTROL_PICTURES.
 
 set -u
 
@@ -313,35 +313,43 @@ magic_mouse_variant() {
 # device this Mac has: a Magic Mouse, else a Magic Trackpad, else another mouse, else the built-in trackpad,
 # so a device plugged in wins over the trackpad it sits beside; a Mac that lists none gets the mouse, and
 # so does anything that is not a Mac. The game's own pictures are a choice, never what Automatic gives.
+# Two more are always worked out, whatever is chosen, because the game's own Controls page lets the player
+# change the set while the game runs: PICTURES_AUTO (the set Automatic gives, which that page names beside
+# Automatic) and PICTURES_MM_VARIANT (how a Magic Mouse is set up, for a switch to its pictures).
 effective_pictures() {
   local p found kind name
   p="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
   PICTURES_SET=""
   PICTURES_VARIANT=""
   PICTURES_WHY=""
+  PICTURES_AUTO=""
+  PICTURES_AUTO_WHY=""
+  PICTURES_MM_VARIANT="$(magic_mouse_variant)"
+  if [ "${BW_APP_PLATFORM:-$(uname -s)}" = Darwin ]; then
+    found="$(detect_pointing_device)"
+    kind="${found%%$'\t'*}"
+    name="${found#*$'\t'}"
+    case "$kind" in
+      magic-mouse) PICTURES_AUTO="magic-mouse"; PICTURES_AUTO_WHY="automatic: a $name is connected" ;;
+      trackpad)    PICTURES_AUTO="trackpad";    PICTURES_AUTO_WHY="automatic: a $name is connected" ;;
+      mouse)       PICTURES_AUTO="mouse";       PICTURES_AUTO_WHY="automatic: a mouse is connected ($name)" ;;
+      builtin)     PICTURES_AUTO="trackpad";    PICTURES_AUTO_WHY="automatic: this Mac's built-in trackpad" ;;
+      *)           PICTURES_AUTO="mouse";       PICTURES_AUTO_WHY="automatic: no pointing device was found" ;;
+    esac
+  else
+    PICTURES_AUTO="mouse"
+    PICTURES_AUTO_WHY="automatic: not a Mac"
+  fi
   case "$p" in
     original|mouse|magic-mouse|trackpad) PICTURES_SET="$p"; PICTURES_WHY="chosen in the settings" ;;
     ''|auto) ;;
     *) note "$NAME: unknown CONTROL_PICTURES \"$1\" in $SETTINGS; using auto." ;;
   esac
   if [ -z "$PICTURES_SET" ]; then
-    if [ "${BW_APP_PLATFORM:-$(uname -s)}" = Darwin ]; then
-      found="$(detect_pointing_device)"
-      kind="${found%%$'\t'*}"
-      name="${found#*$'\t'}"
-      case "$kind" in
-        magic-mouse) PICTURES_SET="magic-mouse"; PICTURES_WHY="automatic: a $name is connected" ;;
-        trackpad)    PICTURES_SET="trackpad";    PICTURES_WHY="automatic: a $name is connected" ;;
-        mouse)       PICTURES_SET="mouse";       PICTURES_WHY="automatic: a mouse is connected ($name)" ;;
-        builtin)     PICTURES_SET="trackpad";    PICTURES_WHY="automatic: this Mac's built-in trackpad" ;;
-        *)           PICTURES_SET="mouse";       PICTURES_WHY="automatic: no pointing device was found" ;;
-      esac
-    else
-      PICTURES_SET="mouse"
-      PICTURES_WHY="automatic: not a Mac"
-    fi
+    PICTURES_SET="$PICTURES_AUTO"
+    PICTURES_WHY="$PICTURES_AUTO_WHY"
   fi
-  if [ "$PICTURES_SET" = magic-mouse ]; then PICTURES_VARIANT="$(magic_mouse_variant)"; fi
+  if [ "$PICTURES_SET" = magic-mouse ]; then PICTURES_VARIANT="$PICTURES_MM_VARIANT"; fi
 }
 
 print_derived_settings() {
@@ -612,16 +620,20 @@ settings_tool() {
 # which describe the settings that game started with, so these are always worked out here from the
 # file just read.
 unset BW_DISPLAY_MENU BW_SETTINGS_TOOL BW_SETTINGS_GAME_APP BW_MAIN_MENU BW_KEY_NAMES BW_MOUSE_WORDS
-unset BW_CONTROL_PICTURES BW_CONTROL_PICTURES_VARIANT BW_CONTROL_PICTURES_DIR
+unset BW_CONTROL_PICTURES BW_CONTROL_PICTURES_AUTO BW_CONTROL_PICTURES_VARIANT BW_CONTROL_PICTURES_DIR
 # The Mac's words for keys and the mouse (SwARc's Win32 layer for the key names, bw-native
 # src/overlay.cpp for the mouse words). The original's words are what a run that does not ask gets,
 # so nothing is given for windows; a game opened by the Settings app for a restart is given the
 # words of the file it has just read, not of the game that asked for the restart.
 [ "$WORDS" = mac ] && export BW_KEY_NAMES=mac BW_MOUSE_WORDS=mac
 # The control pictures (bw-native, src/control_pictures.cpp). The choice is always given, the original
-# included, so that a copy made for an earlier choice is taken out of the write overlay again.
+# included, so that a copy made for an earlier choice is taken out of the write overlay again. So are the
+# set Automatic gives on this Mac and how a Magic Mouse is set up, which the game's Controls page uses when
+# the player changes the choice while the game runs (it names Automatic by the first, and a switch to the
+# Magic Mouse's pictures follows the second); the Settings program below is handed the first too.
 export BW_CONTROL_PICTURES="$PICTURES_SET"
-[ -n "$PICTURES_VARIANT" ] && export BW_CONTROL_PICTURES_VARIANT="$PICTURES_VARIANT"
+export BW_CONTROL_PICTURES_AUTO="$PICTURES_AUTO"
+export BW_CONTROL_PICTURES_VARIANT="$PICTURES_MM_VARIANT"
 [ -d "$PICTURES_DIR" ] && export BW_CONTROL_PICTURES_DIR="$PICTURES_DIR"
 # The main menu's Online tab (bw-native, src/main_menu.cpp): Start Skirmish Game and Join
 # Online Game live there under a Coming soon notice, still with their original actions,
@@ -659,7 +671,7 @@ export BW_BACKGROUND="${BW_BACKGROUND:-0}"
 
 if [ -n "${BW_APP_DRYRUN:-}" ]; then
   echo "would start: $CONTENTS/MacOS/$NATIVE_BIN --game-dir $GAME_DIR --exe $EXE --data-dir $DATA_DIR"
-  echo "environment: BW_CD_DIR=$BW_CD_DIR BW_FULLSCREEN=$BW_FULLSCREEN BW_BACKGROUND=$BW_BACKGROUND${BW_AUDIO:+ BW_AUDIO=$BW_AUDIO}${BW_MASTER_VOLUME:+ BW_MASTER_VOLUME=$BW_MASTER_VOLUME}${BW_POINTER:+ BW_POINTER=$BW_POINTER}${BW_FPS_CAP:+ BW_FPS_CAP=$BW_FPS_CAP}${BW_QUIT_GRACE_MS:+ BW_QUIT_GRACE_MS=$BW_QUIT_GRACE_MS}${BW_RENDER_SCALE:+ BW_RENDER_SCALE=$BW_RENDER_SCALE}${BW_KEY_NAMES:+ BW_KEY_NAMES=$BW_KEY_NAMES}${BW_MOUSE_WORDS:+ BW_MOUSE_WORDS=$BW_MOUSE_WORDS} BW_CONTROL_PICTURES=$BW_CONTROL_PICTURES${BW_CONTROL_PICTURES_VARIANT:+ BW_CONTROL_PICTURES_VARIANT=$BW_CONTROL_PICTURES_VARIANT}${BW_CONTROL_PICTURES_DIR:+ BW_CONTROL_PICTURES_DIR=$BW_CONTROL_PICTURES_DIR}"
+  echo "environment: BW_CD_DIR=$BW_CD_DIR BW_FULLSCREEN=$BW_FULLSCREEN BW_BACKGROUND=$BW_BACKGROUND${BW_AUDIO:+ BW_AUDIO=$BW_AUDIO}${BW_MASTER_VOLUME:+ BW_MASTER_VOLUME=$BW_MASTER_VOLUME}${BW_POINTER:+ BW_POINTER=$BW_POINTER}${BW_FPS_CAP:+ BW_FPS_CAP=$BW_FPS_CAP}${BW_QUIT_GRACE_MS:+ BW_QUIT_GRACE_MS=$BW_QUIT_GRACE_MS}${BW_RENDER_SCALE:+ BW_RENDER_SCALE=$BW_RENDER_SCALE}${BW_KEY_NAMES:+ BW_KEY_NAMES=$BW_KEY_NAMES}${BW_MOUSE_WORDS:+ BW_MOUSE_WORDS=$BW_MOUSE_WORDS} BW_CONTROL_PICTURES=$BW_CONTROL_PICTURES${BW_CONTROL_PICTURES_AUTO:+ BW_CONTROL_PICTURES_AUTO=$BW_CONTROL_PICTURES_AUTO}${BW_CONTROL_PICTURES_VARIANT:+ BW_CONTROL_PICTURES_VARIANT=$BW_CONTROL_PICTURES_VARIANT}${BW_CONTROL_PICTURES_DIR:+ BW_CONTROL_PICTURES_DIR=$BW_CONTROL_PICTURES_DIR}"
   echo "registry:    $REGISTRY"
   echo "log:         $LOG"
   if [ -n "${BW_SETTINGS_TOOL:-}" ]; then

@@ -55,8 +55,11 @@ Playing
   click) is the right mouse button; pinch or scroll to zoom. To look
   around, hold Shift and slide the pointer (Command-click, hold and
   slide, does the same).
-- Cmd-Q quits. In the game's Options screen you can also change the
-  Screen and Resolution while you play, and set Sound and Master Volume.
+- Cmd-Q quits. The window's green button takes the game into full screen
+  and back. In the game's Options screen you can also change the Screen and
+  Resolution while you play, and set Sound and Master Volume; in the Fan
+  Patch 1.42 build its Controls page also has a Control Pictures row, which
+  changes the pictures beside the controls at once.
 - "Black & White Settings.app" changes the picture size, frame rate
   limit and sound before you start, and the words and pictures used for
   keys and mouse buttons ("Key and mouse names", "Control pictures"). It

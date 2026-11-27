@@ -2,9 +2,9 @@
 
 The macOS app bundles open-source libraries. They remain under their own licences;
 the project’s MIT licence does not replace them. Versions below are those in the
-0.4.0 release and may change in later releases.
+0.5.0 release and may change in later releases.
 
-| Component | Version in 0.4.0 | Licence | Upstream |
+| Component | Version in 0.5.0 | Licence | Upstream |
 | --- | --- | --- | --- |
 | SwARc (the `librecomp_*` runtime libraries) | development build, with changes for this port | MIT (copyright 2026 JT) | https://github.com/JTM-rootstorm/SwARc |
 | Berkeley SoftFloat (built into SwARc's x87 library) | Release 3e (upstream commit `5c06db33`) | BSD-3-Clause (copyright The Regents of the University of California) | https://github.com/ucb-bar/berkeley-softfloat-3 |

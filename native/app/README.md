@@ -343,7 +343,7 @@ take effect next time you start Black & White", from its own text).
 | Frame rate limit | 30, 60, 120, no limit | `FPS_CAP`. The game's own speed does not change |
 | Play sound | on, off | `AUDIO` |
 | Key and mouse names | Automatic, Mac, Windows (the original's) | `CONTROL_WORDS`. Automatic (the default) is the Mac's words on a Mac and the original's anywhere else, worked out at each start. The Mac's words are Command, Option, Delete, Return, Click, Right-Click, Command-Click, Scroll Up and Scroll Down, in place of the original's Ctrl, Alt, Backspace, Enter, LMB, RMB, MMB, Wheel Up and Wheel Down, on the game's Controls page and on its key caps; the game's pictures are not changed. See "Key and mouse names" below |
-| Control pictures | Automatic, Original game, Mouse, Magic Mouse, Trackpad | `CONTROL_PICTURES`. The small pictures the game draws beside its controls (which mouse button, the wheel): the game's own are drawn for a Windows mouse, and the app carries three sets drawn for this port in the game's colours. Automatic (the default) is the set for the pointing device this Mac has, worked out at each start: a Magic Mouse, else a Magic Trackpad, else another mouse, else the built-in trackpad. See "Control pictures" below |
+| Control pictures | Automatic, Original game, Mouse, Magic Mouse, Trackpad | `CONTROL_PICTURES`. The small pictures the game draws beside its controls (which mouse button, the wheel): the game's own are drawn for a Windows mouse, and the app carries three sets drawn for this port in the game's colours. Automatic (the default) is the set for the pointing device this Mac has, worked out at each start: a Magic Mouse, else a Magic Trackpad, else another mouse, else the built-in trackpad. It can also be changed while the game is open, on the Controls page of the game's own Options screen (below). See "Control pictures" below |
 | Master volume | 0 to 100 | `VOLUME`, over everything the game plays. Not a row in this window: the game's own Options screen sets it while you play (below); `--set volume=…` sets it here |
 
 On a display with a pixel density of 1 the same list names the sizes by their own pixels (720p (1280 × 720),
@@ -438,9 +438,10 @@ colour atlas `mousehelp.raw` (256 × 256, 196608 bytes) and its alpha `mousehelp
 `Contents/Resources/control-pictures/<set>/`. `launcher.sh` works out the set (`effective_pictures`; the
 devices come from `ioreg -r -c IOHIDDevice -l`, which needs no permission, and a Magic Mouse's setting from
 `defaults read`) and gives `bw_native` `BW_CONTROL_PICTURES` (`original`, `mouse`, `magic-mouse` or `trackpad`),
-`BW_CONTROL_PICTURES_VARIANT` (`halves` or `whole`, a Magic Mouse's only) and `BW_CONTROL_PICTURES_DIR`. The
-program then puts the set's two files in `<data folder>/bw/install/Data/Textures/`, which the game reads in
-place of its own, next to a marker, `mousehelp.port.txt`, that names the set and holds the SHA-256 of each
+`BW_CONTROL_PICTURES_AUTO` (the set Automatic stands for on this Mac, given whatever is chosen),
+`BW_CONTROL_PICTURES_VARIANT` (`halves` or `whole`: how a Magic Mouse's second button is set up, given with every
+set) and `BW_CONTROL_PICTURES_DIR`. The program then puts the set's two files in
+`<data folder>/bw/install/Data/Textures/`, which the game reads in place of its own, next to a marker, `mousehelp.port.txt`, that names the set and holds the SHA-256 of each
 file. At a later start the marker is how the program knows its own copy from anyone else's: it replaces its
 own copy when the choice changes, takes it out when the original's pictures are asked for, leaves it alone when
 it is already the right one, and makes a pair whole again when one file is gone. A picture file of the
@@ -454,6 +455,11 @@ for: Move's left button asks for the one-finger cell, and Command-click's middle
 because the original's own request would reach a cell the touch layout does not use. The mouse set and the
 original's need no such change. A start that sets none of the variables (a record, parity or test run) has the
 game's own pictures.
+
+In the Fan Patch 1.42 program the choice can also be made while the game is open, on the Controls page of its own
+Options screen (below): a **Control Pictures** row under the list of actions offers the same five choices, uses the
+one picked at once, in the list above it too, and keeps it in `settings.conf` for the next start. The 1.00 program's
+Controls page is the original's; there the choice is made in the Settings window.
 
 ### In the game
 
@@ -509,7 +515,11 @@ What takes effect when:
 - **Screen** (Window, Full screen) at once. How the window is shown is the host's choice, not the game's (the
   game always has a window as big as its picture), so the choice goes to the window layer, which moves the
   window into or out of full screen on the spot. It is saved to `settings.conf` as well, in the background
-  through `Black & White Settings --set screen=…`, so the next start has it.
+  through `Black & White Settings --set screen=…`, so the next start has it. The green button of the window's
+  title bar takes the window into macOS's own full screen as well (the host window can be resized, so the button
+  is enabled; `BW_RESIZABLE=0` brings back the fixed window): the picture is fitted into whatever size the
+  window then has, so a larger window shows the same picture bigger, not at a higher resolution. The button does
+  not change this row, which keeps the choice it was given.
 - **Resolution** after a restart, and the page says so. The game makes its picture at the size it reads from the
   settings file once, at start-up, and has no way to change it afterwards. Apply starts `Black & White Settings`
   with `--set … --restart-game`, which writes `settings.conf`, quits the game the way Cmd-Q does (the game saves
@@ -556,6 +566,33 @@ is the original's, and Escape leaves it, as the game's own guide says. How it is
 same way as the Options page above — host handlers on the menu's `Init` and `InitControls` and on its
 callback, the game's own controls — and only when `launcher.sh` starts the game (it sets
 `BW_MAIN_MENU=online`). A game started any other way (tests, parity runs) gets the original five-button menu.
+
+### The Controls page
+
+In the Fan Patch 1.42 program the Controls page of the same screen (the list of actions, with a picture beside each
+mouse button, the wheel and the gestures) has one row added in the strip under its list, set out as the Options
+page's rows are:
+
+              Control Pictures
+        ◀   Automatic (Trackpad)   ▶
+
+The arrows step through the same five choices as the Settings window, with the same names (Automatic, Original
+game, Mouse, Magic Mouse, Trackpad); Automatic says which set it stands for on this Mac. A choice is used at
+once, in the list above the row as well, with no restart, and it is kept in `settings.conf` (through
+`Black & White Settings --set pictures=…`, in the background) so the next start draws the same. Original game
+takes the port's pictures out of the overlay and the game's own are drawn again. A choice that cannot be made
+(the log says why) leaves the row and the pictures as they were.
+
+How it is put in (`native/bw-native/src/display_menu.cpp`, `control_pictures.cpp`): the page is the game's
+`DialogBoxKeyBinding`, and its `Init` and `InitControls` (vtable slots 0 and 8) and its callback are replaced by
+host handlers that run the original and add and read the row, as for the Options page. A choice runs the step
+the launcher's choice runs at a start: the set's two files go into the overlay (or come out of it) and the
+remap for the touch sets is set to match; then the game is made to read its picture atlas again at the next
+picture it draws (its picture routine keeps the atlas in two variables, which are cleared). The row is there
+only when the game was given the list (`BW_DISPLAY_MENU`) with more than one pictures choice, the folder of the
+sets (`BW_CONTROL_PICTURES_DIR`), and the choice made at the start could be put in place; otherwise the page is
+the original's. The 1.00 program builds without the row (its table of the game's addresses has no entry for the
+Controls page or for the picture routine's two variables), so its page is always the original's.
 
 ### Picture size
 
