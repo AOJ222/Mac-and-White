@@ -185,7 +185,17 @@ struct Setup {
     var version: String
     var problems: [String]
     var complete: Bool { problems.isEmpty }
+    /// A Fan Patch game that is set up but for the text files its program needs to start.
+    var lacksFanPatchFiles: Bool {
+        version == "142" && exe != nil && fanPatchStartFiles.contains {
+            !FileManager.default.fileExists(atPath: gameDir.appendingPathComponent($0).path)
+        }
+    }
 }
+
+/// The text files the Fan Patch adds that its program reads as it starts: it stops with an
+/// access violation before the main menu when either is missing.
+let fanPatchStartFiles = ["Scripts/InfoScriptPatch2.txt", "Scripts/InfoScriptMultiplayer2.txt"]
 
 func evaluate(gameDir: URL, discDir: URL, exeNamed: String?, pin: String, version: String = "100") -> Setup {
     let fm = FileManager.default
@@ -194,6 +204,7 @@ func evaluate(gameDir: URL, discDir: URL, exeNamed: String?, pin: String, versio
         problems.append("no game folder at \(gameDir.path)")
     } else {
         for needed in ["lhlogr.dll", "LHaudiodllR.dll", "LHMultiplayerR.dll", "Plug Ins/ScriptLibraryR.dll"]
+            + (version == "142" ? fanPatchStartFiles : [])
         where !fm.fileExists(atPath: gameDir.appendingPathComponent(needed).path) {
             problems.append("the game folder has no \(needed)")
         }
@@ -716,7 +727,11 @@ final class Importer {
             let made = try copyHashed(src, dst)
             madeHashes[entry.dest] = made
             total += Int64(made.size)
-            if !entry.accepts(size: made.size, sha256: made.sha256) { different.append(entry.dest) }
+            if !entry.accepts(size: made.size, sha256: made.sha256) {
+                // The game is complete without an optional file, so a form of one that is not
+                // known is left out rather than refusing the whole copy.
+                if entry.optional { try fm.removeItem(at: dst) } else { different.append(entry.dest) }
+            }
             if index % 25 == 0 { progress("Building the game folder (\(index + 1) of \(manifest.count))…", Double(index) / Double(manifest.count)) }
         }
         if !missing.isEmpty || !different.isEmpty {
@@ -728,7 +743,10 @@ final class Importer {
         // an installed copy says so with its own program file; any other copy with the
         // form of its files (a patched copy plays through the Fan Patch 1.42 program).
         let version = detectVersion(installedFolder: installedFolder, manifest: manifest, madeHashes: madeHashes)
-        let (_, program) = try loadManifest(version: version)
+        let (versionFiles, program) = try loadManifest(version: version)
+        total += try addPatchFiles(versionFiles.filter { $0.from == "patch" }, to: gameStage) { entry in
+            folderIndex?.find(entry) ?? locate(discStage, entry.dest)
+        }
 
         // The program itself is generated here, from the program files bundled with the
         // app, so the copy the player brought is never asked for a program of its own.
@@ -767,6 +785,33 @@ final class Importer {
         updateSettings(game: dest.appendingPathComponent("Game"), disc: dest.appendingPathComponent("Disc"),
                        version: version)
         progress("The game is set up from your disc.", 1)
+    }
+
+    /// The files a patch adds to the game (from "patch" in its manifest), which no disc of the
+    /// original has and the first pass over the original's list does not see. Returns the bytes written.
+    private func addPatchFiles(_ entries: [ManifestEntry], to gameStage: URL,
+                               find: (ManifestEntry) -> URL?) throws -> Int64 {
+        var missing: [String] = []
+        var total: Int64 = 0
+        for entry in entries {
+            guard let src = find(entry) else {
+                if !entry.optional { missing.append(entry.dest) }
+                continue
+            }
+            let dst = entry.dest.split(separator: "/").reduce(gameStage) { $0.appendingPathComponent(String($1)) }
+            let made = try copyHashed(src, dst)
+            if entry.accepts(size: made.size, sha256: made.sha256) {
+                total += Int64(made.size)
+            } else if entry.optional {
+                try fm.removeItem(at: dst)
+            } else {
+                missing.append(entry.dest)
+            }
+        }
+        if !missing.isEmpty {
+            throw ImportFailure(message: "This copy of the game is patched, but files the patch adds are missing: \(missing.joined(separator: ", ")). Install the Fan Patch over the copy again, then choose the folder again. Nothing was set up, and nothing you chose was changed.")
+        }
+        return total
     }
 
     /// One program file from the player's copy: the installed folder's own file, or the disc's
@@ -1100,7 +1145,7 @@ enum SelfTest {
             check(program.count == 5 && program.contains { $0.dest == "runblack.exe" && $0.sha256 == fallbackPin },
                   "the manifest's program is the one this build was made from")
             let (manifest142, program142) = try loadManifest(version: "142")
-            check(manifest142.count == 1063 && program142.count == 5
+            check(manifest142.count == 1070 && program142.count == 5
                   && program142.contains { $0.dest == "runblack.exe" && $0.sha256 == versionPins["142"] },
                   "the Fan Patch 1.42 manifest lists the same content with its own program")
             if creatureIsleSupported {
@@ -1128,6 +1173,20 @@ enum SelfTest {
             try Data(" stand-in".utf8).write(to: exe)
             let ready = evaluate(gameDir: game, discDir: disc, exeNamed: nil, pin: try sha256File(exe))
             check(ready.complete && ready.exe == exe, "a folder with the right files and program is set up")
+
+            let halfPatched = evaluate(gameDir: game, discDir: disc, exeNamed: nil, pin: try sha256File(exe), version: "142")
+            check(halfPatched.problems.count == fanPatchStartFiles.count && halfPatched.lacksFanPatchFiles,
+                  "a Fan Patch folder without the text files the patch adds is not set up")
+            let patchFiles = manifest142.filter { $0.from == "patch" }
+            check(fanPatchStartFiles.allSatisfy { name in patchFiles.contains { $0.dest == name && !$0.optional } },
+                  "the Fan Patch 1.42 manifest asks for those text files")
+            for name in fanPatchStartFiles {
+                let file = game.appendingPathComponent(name)
+                try fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+                fm.createFile(atPath: file.path, contents: Data())
+            }
+            let patched = evaluate(gameDir: game, discDir: disc, exeNamed: nil, pin: try sha256File(exe), version: "142")
+            check(patched.complete && !patched.lacksFanPatchFiles, "a Fan Patch folder with them is set up")
 
             let sectorFile = temp.appendingPathComponent("fake.iso")
             var sector = Data(count: 2048)
@@ -1226,6 +1285,8 @@ final class SetupModel: ObservableObject {
         isCreatureIsle = setup.version == "ci"
         if setup.complete {
             status = "Set up from your disc (\(versionName)). Play whenever you are ready; the disc is not needed again until you set up afresh."
+        } else if setup.lacksFanPatchFiles {
+            status = "Your game folder lacks two text files of the Fan Patch, and the game stops as it starts without them. Choose the folder the patched game is installed in again to put this right. Your saved games stay as they are."
         }
     }
 

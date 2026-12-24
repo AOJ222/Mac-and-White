@@ -981,7 +981,7 @@ def write_program_patches(kit_name, leaf, target, kit):
 
 
 MANIFESTS = (("game-manifest.json", "ProgramKit", 1063),
-             ("game-manifest-142.json", "ProgramKit-142", 1063)) + \
+             ("game-manifest-142.json", "ProgramKit-142", 1070)) + \
             ((("game-manifest-ci.json", "ProgramKit-CI", None),) if INCLUDE_CI else ())
 
 

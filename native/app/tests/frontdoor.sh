@@ -7,7 +7,10 @@
 #                                                 and a full import of that image into a
 #                                                 scratch folder, checked with import-game.py
 #   BW_TEST_FOLDER_142=<installed 1.42 folder>    and an import of that installed copy,
-#                                                 which must come out as Fan Patch 1.42
+#                                                 which must come out as Fan Patch 1.42; and of
+#                                                 copies of it with an unknown debug library (set up
+#                                                 without that file) and without one of the text files
+#                                                 the patch adds (refused)
 #   BW_TEST_FOLDER_120=<installed 1.20 folder>    and two imports of that copy: as it is (it has no
 #                                                 lhlogr.dll, so it must be refused with nothing set up)
 #                                                 and with a copy of the disc's lhlogr.dll
@@ -151,6 +154,29 @@ if [ -n "${BW_TEST_FOLDER_142:-}" ]; then
     { echo "FAIL: the 1.42 kit holds more than program patches (or is missing)"; failures=$((failures + 1)); }
   python3 "$HERE/import-game.py" --check "$WORK/support/Game" --version 142 | head -3 || failures=$((failures + 1))
   rm -rf "$WORK/support/Game" "$WORK/support/Disc" "$WORK/support/Disc.volume" "$WORK/support/settings.conf"
+fi
+
+if [ -n "${BW_TEST_FOLDER_142:-}" ]; then
+  echo "== the same copy with a debug library the app does not know: set up without that file =="
+  cp -cR "$BW_TEST_FOLDER_142" "$WORK/folder-142" 2> /dev/null || cp -R "$BW_TEST_FOLDER_142" "$WORK/folder-142"
+  echo "another form" > "$WORK/folder-142/Plug Ins/ScriptLibraryD.dll"
+  "$BIN" --import-folder "$WORK/folder-142" | tail -n 1
+  "$BIN" --check-setup > /dev/null || { echo "FAIL: an unknown optional file stopped the set-up"; failures=$((failures + 1)); }
+  [ -e "$WORK/support/Game/Plug Ins/ScriptLibraryD.dll" ] && { echo "FAIL: the unknown file went into the game folder"; failures=$((failures + 1)); }
+  echo "== a set-up 1.42 folder that lacks a text file the patch adds: not set up =="
+  rm "$WORK/support/Game/Scripts/InfoScriptPatch2.txt"
+  "$BIN" --check-setup | grep "no Scripts/InfoScriptPatch2.txt" || { echo "FAIL: the missing file was not noticed"; failures=$((failures + 1)); }
+  chmod -R u+w "$WORK/support"
+  rm -rf "$WORK/support/Game" "$WORK/support/Disc" "$WORK/support/Disc.volume" "$WORK/support/settings.conf"
+  echo "== a 1.42 copy without that file (must be refused, naming it) =="
+  rm "$WORK/folder-142/Scripts/InfoScriptPatch2.txt"
+  if "$BIN" --import-folder "$WORK/folder-142" > "$WORK/out-142.txt" 2>&1; then
+    echo "FAIL: a 1.42 copy without InfoScriptPatch2.txt was set up"
+    failures=$((failures + 1))
+  fi
+  grep "Scripts/InfoScriptPatch2.txt" "$WORK/out-142.txt" || { echo "FAIL: the refusal does not name the missing file"; failures=$((failures + 1)); }
+  [ -e "$WORK/support/Game" ] && { echo "FAIL: a refused import left a game folder"; failures=$((failures + 1)); }
+  rm -rf "$WORK/folder-142"
 fi
 
 if [ -n "${BW_TEST_FOLDER_120:-}" ]; then

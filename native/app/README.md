@@ -54,7 +54,13 @@ refused with its code, as for 1.00; to add one, put the file in a folder of its 
 game content
 is checked file by file (the files a patch changes are accepted in any of their
 known forms). An unpatched copy plays the 1.00 build; a patched one plays the Fan Patch 1.42
-build (the 1.42 program is the patched program a 1.10/1.20 copy is updated to). A copy that
+build (the 1.42 program is the patched program a 1.10/1.20 copy is updated to). The patches also
+add files no disc has, which `game-manifest-142.json` marks `"from": "patch"`. The 1.42 program
+stops as it starts without two of them, `Scripts/InfoScriptPatch2.txt` and
+`Scripts/InfoScriptMultiplayer2.txt`: a patched copy without either is refused by name, and a
+game folder set up without them counts as not set up, so the set-up window opens and asks for the
+patched copy again. An optional file in a form the app does not know (`ScriptLibraryD.dll`, a debug
+library, for one) is left out of the game folder. A copy that
 is incomplete or not the game is refused with a plain message and nothing is set up.
 Creature Isle, the expansion, is not supported yet: its discs and folders are refused with
 a plain message (a folder with the expansion installed in it sets up the base game it

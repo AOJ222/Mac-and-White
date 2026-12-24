@@ -43,8 +43,9 @@ Two more manifests come from the same writer:
         --cab-ci-us <US extract> --program-dir bw1-decomp/orig/BW1WCI \
         --out native/app/game-manifest-ci.json
 
-The 1.42 manifest lists the same content files (a copy of any version is accepted, as above) with the
-Fan Patch 1.42 program files under "program". The Creature Isle manifest lists only what the expansion
+The 1.42 manifest lists the same content files (a copy of any version is accepted, as above) and the
+files the patches add to the game (PATCH_FILES, from the --game-142 folder, marked "from": "patch"),
+with the Fan Patch 1.42 program files under "program". The Creature Isle manifest lists only what the expansion
 adds over the base game: the files of the installer's CreatureIsles, CreatureIsles_DLL and
 CreatureIsles_Exe groups, with the expansion's five program files under "program" (--cab-ci-us, when
 given, contributes "variants" for the files the US disc carries in another form).
@@ -79,6 +80,17 @@ PROGRAM_142 = (
     ("LHaudiodllR.dll", "LHaudiodllR.dll"),
     ("LHMultiplayerR.dll", "LHMultiplayerR.dll"),
     ("Plug Ins/ScriptLibraryR.dll", None),
+)
+# The files the 1.20 patch and the Fan Patch add that the 1.42 program names, and whether the game
+# starts without them. It stops at start-up when either InfoScript file is missing.
+PATCH_FILES = (
+    ("Data/Textures/p4.raw", True),
+    ("Data/Textures/p4a.raw", True),
+    ("Data/Textures/p4t.raw", True),
+    ("Data/Textures/p4ta.raw", True),
+    ("Online Maps/ConditionTemplate.txt", True),
+    ("Scripts/InfoScriptMultiplayer2.txt", False),
+    ("Scripts/InfoScriptPatch2.txt", False),
 )
 # Creature Isle: the expansion's program, its three libraries and its script library.
 PROGRAM_CI = (
@@ -156,6 +168,24 @@ def program_entries(mapping, program_dir, game):
             print("problem: program file %s is missing" % p, file=sys.stderr)
             return None
         entries.append({"dest": dest, "size": os.path.getsize(p), "sha256": sha256(p)})
+    return entries
+
+
+def patch_entries(patched, others):
+    """The entries of PATCH_FILES, from the hashed trees of the 1.42 copy and of the other patched ones."""
+    entries = []
+    for dest, optional in PATCH_FILES:
+        if dest not in patched:
+            raise SystemExit("problem: %s is not in the --game-142 folder" % dest)
+        size, h = patched[dest]
+        entry = {"dest": dest, "size": size, "sha256": h, "from": "patch", "src": dest,
+                 "check": check_kind(dest)}
+        variants = sorted({tree[dest] for tree in others if dest in tree and tree[dest][1] != h})
+        if variants:
+            entry["variants"] = [{"size": s, "sha256": v} for s, v in variants]
+        if optional:
+            entry["optional"] = True
+        entries.append(entry)
     return entries
 
 
@@ -295,6 +325,8 @@ def main():
         for line in problems:
             print("problem:", line, file=sys.stderr)
         return 1
+    if args.version == "142":
+        entries += patch_entries(others["1.42"], [others["1.20"]])
     manifest = {
         "format": 2,
         "about": "What a complete copy of Black & White looks like, file by file: where each file of the "

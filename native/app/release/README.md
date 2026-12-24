@@ -117,8 +117,9 @@ settings app, the manifest the game is checked against, and the tests
   The game is checked by hand during development. A full start-to-finish campaign run is the
   current testing focus.
 - **Fan Patch 1.42 build (patched copies):** set-up from 1.20 and Fan Patch 1.42 copies has
-  been run, and both started and played the intro. The turn-by-turn checks have not been run
-  on this build, and 1.10 copies have not been tried.
+  been run, and both started and played the intro. Set-up in 0.5.0 left out two text files of
+  the patch that the game needs to start, so it stopped before the main menu; 0.5.1 copies
+  them. 1.10 copies have not been tried.
 - Creature Isle, the expansion, is not supported yet.
 - Sound and the opening movies run. On the 1.00 build they have been checked by programs and
   by ear and eye; on the Fan Patch 1.42 build, by programs only. Networking (LAN

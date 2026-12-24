@@ -78,6 +78,9 @@ If something goes wrong
   in its game folder. The app says so: copy that file from your game disc
   into the folder and choose the folder again, or install the Fan Patch over
   the copy, or choose the disc itself.
+- If a patched game set up with version 0.5.0 stops before the main menu,
+  open this version: it asks for the folder the patched game is installed
+  in. Choose it again and the game starts. Saved games are kept.
 - To start set-up over, quit the game and delete the folder
   ~/Library/Application Support/Black & White, then open the app again.
 - Logs are kept in ~/Library/Logs/Black & White (the ten newest).

@@ -281,7 +281,12 @@ def build_game(find, manifest, game_stage, what="Black & White", made_hashes=Non
             made_hashes[entry["dest"]] = (size, digest)
         total += size
         if not accepts(entry, size, digest):
-            wrong.append(entry["dest"])
+            # The game is complete without an optional file, so an unknown form of one is left out.
+            if entry.get("optional"):
+                (game_stage / entry["dest"]).unlink()
+                total -= size
+            else:
+                wrong.append(entry["dest"])
     if missing or wrong:
         print("import-game: that doesn't look like a complete copy of %s." % what, file=sys.stderr)
         for label, items in (("not found", missing), ("not the game's files", wrong)):
@@ -467,10 +472,18 @@ def finish_disc_import(dest, disc, unshield, manifest, program_dir, keep_temp, i
 
 
 def generate_for_version(game_stage, manifest, made_hashes, folder, program_override):
-    """Generate the version's program into the staged folder; returns (version, bytes)."""
+    """Add the files the version's patch brings and generate its program into the staged folder;
+    returns (version, bytes)."""
     version = detect_version(folder, manifest, made_hashes)
-    total = generate_program(game_stage, load_manifest(version),
-                             program_override or PROGRAM_DIRS[version])
+    version_manifest = load_manifest(version)
+    added = {"files": [e for e in version_manifest["files"] if e["from"] == "patch"]}
+    total = 0
+    if added["files"]:
+        find = FolderIndex(folder).find if folder else lambda entry: None
+        total = build_game(find, added, game_stage, "the Fan Patch's own files")
+        if total is None:
+            die("install the Fan Patch over the copy again, then run this again")
+    total += generate_program(game_stage, version_manifest, program_override or PROGRAM_DIRS[version])
     return version, total
 
 

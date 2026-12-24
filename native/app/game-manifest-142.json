@@ -8218,7 +8218,10 @@
    "sha256": "2a393be70fc107752c994b9272cb3e45ae366ecdfd19daf86adb328adb13c1d4",
    "from": "cab",
    "src": "TextScript_-_USA/InfoScript2.txt",
-   "check": "any"
+   "check": "any",
+   "src_alt": [
+    "TextScript_-_English/InfoScript2.txt"
+   ]
   },
   {
    "dest": "Scripts/Land1.txt",
@@ -8586,6 +8589,67 @@
    "from": "cab",
    "src": "Program_Files/white.ICO",
    "check": "strict"
+  },
+  {
+   "dest": "Data/Textures/p4.raw",
+   "size": 196608,
+   "sha256": "0cb6e1bcfc49cd449f4659b91868f91a793ccc1c7f9a57ee11a1f79afd0be971",
+   "from": "patch",
+   "src": "Data/Textures/p4.raw",
+   "check": "strict",
+   "optional": true
+  },
+  {
+   "dest": "Data/Textures/p4a.raw",
+   "size": 65536,
+   "sha256": "9a6ffbc87cae52b6da1a6eb407f981f1d0cffd921ba70e13cd3df3d764d3bb0d",
+   "from": "patch",
+   "src": "Data/Textures/p4a.raw",
+   "check": "strict",
+   "optional": true
+  },
+  {
+   "dest": "Data/Textures/p4t.raw",
+   "size": 196608,
+   "sha256": "c1f7d702a80ae5e7dc52d62ef2577cbbb25c045d6dda3a49a872130518f48cc0",
+   "from": "patch",
+   "src": "Data/Textures/p4t.raw",
+   "check": "strict",
+   "optional": true
+  },
+  {
+   "dest": "Data/Textures/p4ta.raw",
+   "size": 65536,
+   "sha256": "bbc40a764c04e7bf88c4ea90ef5a788c2af4cca9e755dd454cb578374799aa3c",
+   "from": "patch",
+   "src": "Data/Textures/p4ta.raw",
+   "check": "strict",
+   "optional": true
+  },
+  {
+   "dest": "Online Maps/ConditionTemplate.txt",
+   "size": 5264,
+   "sha256": "ea110241d50ab33889f2d4452ddc6274c1c3c659f794be992306a8615a8183ce",
+   "from": "patch",
+   "src": "Online Maps/ConditionTemplate.txt",
+   "check": "strict",
+   "optional": true
+  },
+  {
+   "dest": "Scripts/InfoScriptMultiplayer2.txt",
+   "size": 6234,
+   "sha256": "4335d8236e304028f2085cfc311897912a511d7d44f0536646ce834c3503aac6",
+   "from": "patch",
+   "src": "Scripts/InfoScriptMultiplayer2.txt",
+   "check": "any"
+  },
+  {
+   "dest": "Scripts/InfoScriptPatch2.txt",
+   "size": 2288,
+   "sha256": "c8fdc41f858b919f9033733eb01c257aea9c47291cf99ef996db4f5b83fc65f4",
+   "from": "patch",
+   "src": "Scripts/InfoScriptPatch2.txt",
+   "check": "any"
   }
  ]
 }
