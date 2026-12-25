@@ -79,16 +79,16 @@ enum Locations {
     static var settingsFile: URL { support.appendingPathComponent("settings.conf") }
 
     /// The game app these settings are for: a test's stand-in, else the one beside this app, else
-    /// the one in ~/Applications. (Not Launch Services' idea of it: that also knows every scratch
+    /// the one in ~/Applications or /Applications. (Not Launch Services' idea of it: that also knows every scratch
     /// copy ever built.)
     static var gameApp: URL? {
         let fm = FileManager.default
         if let p = environment["BW_SETTINGS_GAME_APP"], !p.isEmpty { return URL(fileURLWithPath: p) }
-        let beside = Bundle.main.bundleURL.deletingLastPathComponent()
-            .appendingPathComponent("Black & White.app")
-        if fm.fileExists(atPath: beside.path) { return beside }
-        let home = fm.homeDirectoryForCurrentUser.appendingPathComponent("Applications/Black & White.app")
-        return fm.fileExists(atPath: home.path) ? home : nil
+        let folders = [Bundle.main.bundleURL.deletingLastPathComponent(),
+                       fm.homeDirectoryForCurrentUser.appendingPathComponent("Applications"),
+                       URL(fileURLWithPath: "/Applications")]
+        return folders.map { $0.appendingPathComponent("Black & White.app") }
+            .first { fm.fileExists(atPath: $0.path) }
     }
 }
 
@@ -1595,6 +1595,7 @@ struct UpdateTargets: Sendable {
 
     @MainActor
     static func resolve() throws -> UpdateTargets {
+        try UpdateService.checkNotTranslocated(Bundle.main.bundleURL)
         guard let game = Locations.gameApp else {
             throw UpdateError.location("Black & White.app was not found beside this app or in your Applications folder, so there is nothing to update.")
         }
@@ -1872,10 +1873,14 @@ enum UpdateService {
 
     @MainActor static func gameIsOpen() -> Bool { Game.isRunning }
 
-    static func checkLocation(_ app: URL) throws {
+    static func checkNotTranslocated(_ app: URL) throws {
         if app.path.contains("/AppTranslocation/") {
             throw UpdateError.location("macOS is running these apps from a temporary place because they were downloaded and not moved. Move Black & White and Black & White Settings to your Applications folder, open Settings from there, and try again.")
         }
+    }
+
+    static func checkLocation(_ app: URL) throws {
+        try checkNotTranslocated(app)
         let parent = app.deletingLastPathComponent().path
         guard FileManager.default.isWritableFile(atPath: parent) else { throw UpdateError.permission(parent) }
     }

@@ -740,6 +740,8 @@ def s08_places():
     check("a Settings app run from a temporary (translocated) place: refused", (1, "error"), (p.returncode, out.get("result")))
     truth("  ... with words that say to move the apps", "Applications folder" in out.get("error", ""), out.get("error"))
     check("  ... and the game app is untouched", before[0], tree_hash(w.game))
+    p, out = w.run("--update", feed_url=feed.url, remove=("BW_SETTINGS_GAME_APP",))
+    truth("  ... with the same words when the game app is not beside it", "temporary place" in out.get("error", ""), out.get("error"))
     # a copy built on this Mac has no release number and cannot update itself
     w = World("dev", settings=dict(release_version=False))
     p, out = w.run("--update-info")

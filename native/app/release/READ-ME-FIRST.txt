@@ -81,6 +81,8 @@ If something goes wrong
 - If a patched game set up with version 0.5.0 stops before the main menu,
   open this version: it asks for the folder the patched game is installed
   in. Choose it again and the game starts. Saved games are kept.
+- If the Settings app says it is running from a temporary place, move both
+  apps to your Applications folder with the Finder and open it from there.
 - To start set-up over, quit the game and delete the folder
   ~/Library/Application Support/Black & White, then open the app again.
 - Logs are kept in ~/Library/Logs/Black & White (the ten newest).
