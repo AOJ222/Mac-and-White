@@ -84,6 +84,7 @@ PICTURE="classic"
 RENDER_SCALE=""
 CONTROL_WORDS="auto"
 CONTROL_PICTURES="auto"
+NEW_GAME="ask"
 # What PICTURE and RENDER_SCALE work out to; sent to the game as BW_RENDER_SCALE only when set,
 # so a BW_RENDER_SCALE in the environment (a test run) goes on unchanged for a classic picture.
 PICTURE_SCALE=""
@@ -99,7 +100,7 @@ load_conf() {
     val="$(trim "${line#*=}")"
     case "$val" in \"*\") val="${val#\"}"; val="${val%\"}" ;; esac
     case "$key" in
-      GAME_DIR|DISC_DIR|EXE|EXE_SHA256|GAME_VERSION|DATA_DIR|SCREEN_MODE|RESOLUTION|AUDIO|VOLUME|POINTER|FPS_CAP|QUIT_GRACE_MS|PICTURE|RENDER_SCALE|CONTROL_WORDS|CONTROL_PICTURES)
+      GAME_DIR|DISC_DIR|EXE|EXE_SHA256|GAME_VERSION|DATA_DIR|SCREEN_MODE|RESOLUTION|AUDIO|VOLUME|POINTER|FPS_CAP|QUIT_GRACE_MS|PICTURE|RENDER_SCALE|CONTROL_WORDS|CONTROL_PICTURES|NEW_GAME)
         printf -v "$key" '%s' "$val"
         ;;
     esac
@@ -416,6 +417,12 @@ CONTROL_WORDS=auto
 #   original: the game's own pictures. mouse, magic-mouse, trackpad: that device's pictures, always.
 CONTROL_PICTURES=auto
 #
+# NEW_GAME: what a new game does. ask (the default): it asks how much of the beginning to play. Or one
+#   of the answers, given without asking: beginning, lessons (skip the lessons), and with the Fan Patch
+#   creature (go straight to choosing your Creature), trained (skip the Creature's lessons too) or keep
+#   (keep your Creature). The game's main menu sets it.
+NEW_GAME=ask
+#
 # Set by hand, if wanted (the Settings app leaves them as they are):
 #   QUIT_GRACE_MS=15000   closing the window asks the game to quit; at some moments (the opening
 #                         films, loading) it ignores that, so the app ends it this many
@@ -473,6 +480,14 @@ esac
   fail "FPS_CAP in $SETTINGS must be a whole number of pictures a second, or 0 (it is \"$FPS_CAP\")."
 [[ -z "$QUIT_GRACE_MS" || "$QUIT_GRACE_MS" =~ ^[0-9]{1,6}$ ]] ||
   fail "QUIT_GRACE_MS in $SETTINGS must be a whole number of milliseconds, or 0 (it is \"$QUIT_GRACE_MS\")."
+
+case "$NEW_GAME" in
+  ask|beginning|lessons|creature|trained|keep) ;;
+  *)
+    note "$NAME: unknown NEW_GAME \"$NEW_GAME\" in $SETTINGS; the game will ask."
+    NEW_GAME="ask"
+    ;;
+esac
 
 # The words the game uses for keys and the mouse on its Controls page: mac or windows (CONTROL_WORDS).
 WORDS="$(effective_words "$CONTROL_WORDS")"
@@ -620,7 +635,7 @@ settings_tool() {
 # which describe the settings that game started with, so these are always worked out here from the
 # file just read.
 unset BW_DISPLAY_MENU BW_SETTINGS_TOOL BW_SETTINGS_GAME_APP BW_MAIN_MENU BW_KEY_NAMES BW_MOUSE_WORDS
-unset BW_CONTROL_PICTURES BW_CONTROL_PICTURES_AUTO BW_CONTROL_PICTURES_VARIANT BW_CONTROL_PICTURES_DIR
+unset BW_NEW_GAME BW_CONTROL_PICTURES BW_CONTROL_PICTURES_AUTO BW_CONTROL_PICTURES_VARIANT BW_CONTROL_PICTURES_DIR
 # The Mac's words for keys and the mouse (SwARc's Win32 layer for the key names, bw-native
 # src/overlay.cpp for the mouse words). The original's words are what a run that does not ask gets,
 # so nothing is given for windows; a game opened by the Settings app for a restart is given the
@@ -639,6 +654,8 @@ export BW_CONTROL_PICTURES_VARIANT="$PICTURES_MM_VARIANT"
 # Online Game live there under a Coming soon notice, still with their original actions,
 # instead of in the main menu's column. A game started any other way keeps the original menu.
 export BW_MAIN_MENU=online
+# What a new game does (bw-native, src/new_game.cpp), which the main menu shows and changes.
+export BW_NEW_GAME="$NEW_GAME"
 tool="$(settings_tool || true)"
 menu=""
 [ -n "$tool" ] && menu="$("$tool" --game-menu 2>/dev/null || true)"
@@ -671,7 +688,7 @@ export BW_BACKGROUND="${BW_BACKGROUND:-0}"
 
 if [ -n "${BW_APP_DRYRUN:-}" ]; then
   echo "would start: $CONTENTS/MacOS/$NATIVE_BIN --game-dir $GAME_DIR --exe $EXE --data-dir $DATA_DIR"
-  echo "environment: BW_CD_DIR=$BW_CD_DIR BW_FULLSCREEN=$BW_FULLSCREEN BW_BACKGROUND=$BW_BACKGROUND${BW_AUDIO:+ BW_AUDIO=$BW_AUDIO}${BW_MASTER_VOLUME:+ BW_MASTER_VOLUME=$BW_MASTER_VOLUME}${BW_POINTER:+ BW_POINTER=$BW_POINTER}${BW_FPS_CAP:+ BW_FPS_CAP=$BW_FPS_CAP}${BW_QUIT_GRACE_MS:+ BW_QUIT_GRACE_MS=$BW_QUIT_GRACE_MS}${BW_RENDER_SCALE:+ BW_RENDER_SCALE=$BW_RENDER_SCALE}${BW_KEY_NAMES:+ BW_KEY_NAMES=$BW_KEY_NAMES}${BW_MOUSE_WORDS:+ BW_MOUSE_WORDS=$BW_MOUSE_WORDS} BW_CONTROL_PICTURES=$BW_CONTROL_PICTURES${BW_CONTROL_PICTURES_AUTO:+ BW_CONTROL_PICTURES_AUTO=$BW_CONTROL_PICTURES_AUTO}${BW_CONTROL_PICTURES_VARIANT:+ BW_CONTROL_PICTURES_VARIANT=$BW_CONTROL_PICTURES_VARIANT}${BW_CONTROL_PICTURES_DIR:+ BW_CONTROL_PICTURES_DIR=$BW_CONTROL_PICTURES_DIR}"
+  echo "environment: BW_CD_DIR=$BW_CD_DIR BW_FULLSCREEN=$BW_FULLSCREEN BW_BACKGROUND=$BW_BACKGROUND${BW_AUDIO:+ BW_AUDIO=$BW_AUDIO}${BW_MASTER_VOLUME:+ BW_MASTER_VOLUME=$BW_MASTER_VOLUME}${BW_POINTER:+ BW_POINTER=$BW_POINTER}${BW_FPS_CAP:+ BW_FPS_CAP=$BW_FPS_CAP}${BW_QUIT_GRACE_MS:+ BW_QUIT_GRACE_MS=$BW_QUIT_GRACE_MS}${BW_RENDER_SCALE:+ BW_RENDER_SCALE=$BW_RENDER_SCALE}${BW_KEY_NAMES:+ BW_KEY_NAMES=$BW_KEY_NAMES}${BW_MOUSE_WORDS:+ BW_MOUSE_WORDS=$BW_MOUSE_WORDS} BW_NEW_GAME=$BW_NEW_GAME BW_CONTROL_PICTURES=$BW_CONTROL_PICTURES${BW_CONTROL_PICTURES_AUTO:+ BW_CONTROL_PICTURES_AUTO=$BW_CONTROL_PICTURES_AUTO}${BW_CONTROL_PICTURES_VARIANT:+ BW_CONTROL_PICTURES_VARIANT=$BW_CONTROL_PICTURES_VARIANT}${BW_CONTROL_PICTURES_DIR:+ BW_CONTROL_PICTURES_DIR=$BW_CONTROL_PICTURES_DIR}"
   echo "registry:    $REGISTRY"
   echo "log:         $LOG"
   if [ -n "${BW_SETTINGS_TOOL:-}" ]; then
@@ -681,6 +698,48 @@ if [ -n "${BW_APP_DRYRUN:-}" ]; then
   fi
   exit 0
 fi
+
+# A copy of the profiles and saved games before each start, so that a bad session, a crash in the
+# middle of a save or a save that will not load never costs the last good one. It is an APFS
+# clone (no disk until a file changes; cp -c makes an ordinary copy where clones are not possible),
+# the five newest are kept (BW_SAVE_BACKUPS=<n> keeps n, 0 makes none) and a start that finds
+# nothing changed since the newest makes no new one. The folders are named
+# Backups/Profiles-<number>-<date and time>; the number rises with every copy, so the newest is
+# the highest whatever the clock does. To go back: quit the game, move Profiles aside and copy a
+# folder of Backups in its place. Nothing here can stop the game from starting.
+backup_saves() {
+  local keep="${BW_SAVE_BACKUPS:-5}" src="$DATA_DIR/bw/install/Profiles" dest="$SUPPORT/Backups"
+  local all newest last name old
+  case "$keep" in
+    '' | *[!0-9]*) echo "save backup: BW_SAVE_BACKUPS=$keep is not a number, none made"; return 0 ;;
+  esac
+  [ "$keep" -gt 0 ] || return 0
+  [ -d "$src" ] && [ -n "$(/usr/bin/find "$src" -type f -print -quit 2>/dev/null)" ] || return 0
+  rm -rf "$dest"/Profiles-*.partial 2>/dev/null
+  # The copies there are, oldest first.
+  all="$(ls -1d "$dest"/Profiles-[0-9]*[0-9] 2>/dev/null |
+    /usr/bin/grep -E '/Profiles-[0-9]{6}-[0-9]{8}-[0-9]{6}$' | LC_ALL=C /usr/bin/sort)"
+  newest="$(printf '%s\n' "$all" | tail -n 1)"
+  if [ -n "$newest" ] && /usr/bin/diff -rq "$src" "$newest" >/dev/null 2>&1; then
+    return 0
+  fi
+  last=""
+  [ -n "$newest" ] && last="$(basename "$newest" | /usr/bin/cut -d- -f2)"
+  name="$(printf 'Profiles-%06d-%s' $((10#${last:-0} + 1)) "$(date +%Y%m%d-%H%M%S)")"
+  mkdir -p "$dest" 2>/dev/null || { echo "save backup: cannot make $dest"; return 0; }
+  if ! /bin/cp -cR "$src" "$dest/$name.partial" 2>/dev/null ||
+    ! mv "$dest/$name.partial" "$dest/$name" 2>/dev/null; then
+    rm -rf "$dest/$name.partial"
+    echo "save backup: could not copy $src"
+    return 0
+  fi
+  echo "save backup: $name"
+  printf '%s\n%s\n' "$all" "$dest/$name" | /usr/bin/sed '/^$/d' |
+    /usr/bin/awk -v k="$keep" '{ a[NR] = $0 } END { for (i = 1; i <= NR - k; i++) print a[i] }' |
+    while IFS= read -r old; do rm -rf "$old"; done
+  return 0
+}
+backup_saves >> "$LOG" 2>&1 || true
 
 # When the game ends with a fatal error (the runtime prints a line that starts with FATAL), say
 # so and offer the log. The watcher waits for this process, which becomes the game below.

@@ -224,6 +224,22 @@ check "the PICTURE settings output is not changed by this key (three lines)" "3"
   "$(BW_APP_NO_DIALOG=1 BW_APP_PRINT_SETTINGS=1 BW_APP_BUNDLE_ROOT="$BUNDLE/Contents" bash "$LAUNCHER" 2>&1 | wc -l | tr -d ' ')"
 
 echo
+echo "== what a new game does =="
+new_game_given() { words_run "$@" | awk '/^environment:/ { for (i = 1; i <= NF; i++) if ($i ~ /^BW_NEW_GAME=/) print $i }'; }
+check "the game asks unless told otherwise" "ask BW_NEW_GAME=ask" "$(conf_value NEW_GAME) $(new_game_given)"
+"$APP" --set newgame=lessons >/dev/null 2>&1
+check "newgame=lessons is written, read back and given to the game" "lessons lessons BW_NEW_GAME=lessons" \
+  "$(conf_value NEW_GAME) $("$APP" --print 2>/dev/null | awk -F= '$1 == "newgame" { print $2 }') $(new_game_given)"
+check "a value left in the environment by an earlier game is not kept" "BW_NEW_GAME=lessons" "$(new_game_given BW_NEW_GAME=keep)"
+"$APP" --set newgame=nonsense >/dev/null 2>&1
+check "the app refuses a value that is not one of the answers" "lessons" "$(conf_value NEW_GAME)"
+sed -i '' 's/^NEW_GAME=.*/NEW_GAME=bogus/' "$SUPPORT/settings.conf"
+check "a value that makes no sense is said, and the game asks" "yes BW_NEW_GAME=ask" \
+  "$(words_run | grep -q 'unknown NEW_GAME "bogus"' && echo yes) $(new_game_given)"
+sed -i '' '/^NEW_GAME=/d' "$SUPPORT/settings.conf"
+check "a file with no NEW_GAME (an earlier build's) asks" "BW_NEW_GAME=ask" "$(new_game_given)"
+
+echo
 echo "== the control pictures =="
 # CONTROL_PICTURES decides which set of the small pictures beside the game's controls the game is given
 # (BW_CONTROL_PICTURES; the original's are what a run that names none keeps, so the original is always

@@ -350,6 +350,7 @@ take effect next time you start Black & White", from its own text).
 | Play sound | on, off | `AUDIO` |
 | Key and mouse names | Automatic, Mac, Windows (the original's) | `CONTROL_WORDS`. Automatic (the default) is the Mac's words on a Mac and the original's anywhere else, worked out at each start. The Mac's words are Command, Option, Delete, Return, Click, Right-Click, Command-Click, Scroll Up and Scroll Down, in place of the original's Ctrl, Alt, Backspace, Enter, LMB, RMB, MMB, Wheel Up and Wheel Down, on the game's Controls page and on its key caps; the game's pictures are not changed. See "Key and mouse names" below |
 | Control pictures | Automatic, Original game, Mouse, Magic Mouse, Trackpad | `CONTROL_PICTURES`. The small pictures the game draws beside its controls (which mouse button, the wheel): the game's own are drawn for a Windows mouse, and the app carries three sets drawn for this port in the game's colours. Automatic (the default) is the set for the pointing device this Mac has, worked out at each start: a Magic Mouse, else a Magic Trackpad, else another mouse, else the built-in trackpad. It can also be changed while the game is open, on the Controls page of the game's own Options screen (below). See "Control pictures" below |
+| New games | Ask me, or one of the answers | `NEW_GAME`: `ask` (the default), `beginning`, `lessons`, and with the Fan Patch `creature`, `trained` or `keep`. Not a row in this window: the line under the buttons of the game's main menu sets it (see "The question at the start of a new game"); `--set newgame=…` sets it here |
 | Master volume | 0 to 100 | `VOLUME`, over everything the game plays. Not a row in this window: the game's own Options screen sets it while you play (below); `--set volume=…` sets it here |
 
 On a display with a pixel density of 1 the same list names the sizes by their own pixels (720p (1280 × 720),
@@ -383,7 +384,8 @@ Without a window, for tests and scripts: `BlackWhiteSettings --selftest` (checks
 the file), `--print`, `--window-size`, `--list-resolutions` (the Resolution list as the window words it, each
 with the `resolution=` value it is set by), `--game-menu` (what the game's own Options screen is given, below)
 and `--set screen=… resolution=WxH|native sharpness=auto|1|1.5|2|3 fps=… sound=on|off volume=0..100
-words=auto|mac|windows pictures=auto|original|mouse|magic-mouse|trackpad`, which with `--restart-game` also quits a running game and opens it again, as Save and
+words=auto|mac|windows pictures=auto|original|mouse|magic-mouse|trackpad
+newgame=ask|beginning|lessons|creature|trained|keep`, which with `--restart-game` also quits a running game and opens it again, as Save and
 Restart Game does.
 `BW_APP_SUPPORT_DIR` and `BW_APP_LOGS_DIR` move the folders it uses, as for the launcher.
 `native/app/tests/settings-app.sh` checks the app against the launcher in a scratch folder: what the app writes
@@ -573,6 +575,34 @@ same way as the Options page above — host handlers on the menu's `Init` and `I
 callback, the game's own controls — and only when `launcher.sh` starts the game (it sets
 `BW_MAIN_MENU=online`). A game started any other way (tests, parity runs) gets the original five-button menu.
 
+Under the main column is one line of its own, **New games**, with an arrow each side of it: what a new game does.
+It steps through "Ask me how to begin" (what a new install has) and the answers of the question below, and is kept
+in `settings.conf` as `NEW_GAME`. It is there when the game was given the Settings app that writes the file.
+
+### The question at the start of a new game
+
+A new game (the first Land) opens with a box, "How would you like to begin?", and the game waits behind it:
+
+| Answer | What it leaves out | `NEW_GAME` |
+| --- | --- | --- |
+| Start from the beginning (marked when the box opens) | nothing | `beginning` |
+| Skip the lessons | the opening scene, the lessons in moving around and the building of the first Temple, which stands finished | `lessons` |
+| Go straight to choosing your Creature (Fan Patch) | also the Temple scene and the walk to the Creatures, and with them the quests The Lost Brother and The Sculptor | `creature` |
+| Skip the Creature's lessons too (Fan Patch) | also the Creature's lessons and the Guide's part of the story; the way to the next Land is open from the start | `trained` |
+| Keep your Creature (Fan Patch, only when the profile has one) | the same, with the profile's Creature instead of a new one | `keep` |
+
+The last three are Lionhead's own skip from patch 1.1, whose box the Fan Patch shows at every new game; this box
+takes its place. The 1.00 program has no such skip, so it offers the first two. **Skip the lessons** is the port's
+own and is in both. It changes no file: a short run made of the script's own instructions replaces the start of the
+opening's script in the copy the game has loaded, and the story is read from the player's file again at the next
+new game. A saved game holds the story it was playing, so a save made after the skip keeps the run, in a script
+that has ended by then and that only a new game starts. It is offered only when that script is exactly the one the run is made for. A kept answer that a
+new game cannot have (the Fan Patch's on 1.00, or Keep your Creature with none in the profile) is asked about.
+
+Right after a skip the game refuses a save until the Temple has been entered once, as it does in a game played from
+the beginning; until then only the game's own save on quitting is made. How it is put in:
+`native/bw-native/src/new_game.cpp` and `skip_lessons.cpp`.
+
 ### The Controls page
 
 In the Fan Patch 1.42 program the Controls page of the same screen (the list of actions, with a picture beside each
@@ -759,6 +789,11 @@ apps.
   file it replaces is kept beside it as `settings.conf.previous`)
 - **Data (default):** `~/Library/Application Support/Black & White/data` (`DATA_DIR` overrides)
 - **Profiles and saves:** `data/bw/install/Profiles/` under that data folder
+- **Save backups:** `~/Library/Application Support/Black & White/Backups/Profiles-<number>-<date>-<time>`, a copy of
+  `Profiles` that `launcher.sh` makes before each start when something has changed since the last copy. The five
+  newest are kept (`BW_SAVE_BACKUPS=<n>` keeps n; 0 makes none), and a copy takes next to no disk space until the saves
+  change. To go back: quit the game, move `Profiles` aside, copy the backup folder in its place and name it
+  `Profiles`. `tests/save-backup.sh` checks this in a scratch folder.
 - **Registry:** `data/bw/registry.txt`
 - **Staged install and disc:** `…/Black & White/Game`, `Disc`, `Disc.volume` (from `stage-game.py`)
 - **App defaults:** `Contents/Resources/defaults.conf` inside the bundle
@@ -770,7 +805,7 @@ What resets what:
   next start writes a new one). Saved games, profiles and the game's registry are not touched. A change of
   settings only ever changes the picture width and height lines of the registry, at the next start.
 - **Everything the game keeps** (saves, profiles, its registry): quit the game, then delete or rename `data/`,
-  or individual entries under `Profiles/`. Nothing here does that by itself.
+  or individual entries under `Profiles/`. Nothing here does that by itself. The copies in `Backups/` are left.
 
 Run `stage-game.py` again to refresh staged game folders.
 

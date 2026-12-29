@@ -67,7 +67,14 @@ Playing
   Its Updates section looks at this project's releases page when you
   press Check for Updates, and installs a newer version only when you
   press Update; nothing is looked up or changed before that.
-- Saves live in ~/Library/Application Support/Black & White/data.
+- A new game asks how you would like to begin: from the beginning, or with
+  the lessons skipped. A Fan Patch 1.42 copy has three more choices, about
+  your Creature. The "New games" line under the main menu keeps one answer,
+  so the game stops asking. If the game will not save just after a skip, go
+  into your Temple once.
+- Saves live in ~/Library/Application Support/Black & White/data. Before
+  each start the app copies them into the Backups folder beside it, and
+  keeps the five newest copies.
 
 If something goes wrong
 -----------------------

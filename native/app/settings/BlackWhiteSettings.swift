@@ -21,6 +21,8 @@
 //       words keys and mouse buttons on its Controls page: this Mac's, the original's, or by device)
 //       pictures=auto|original|mouse|magic-mouse|trackpad (the small pictures beside a control that show
 //       which mouse button, wheel or gesture it is: by the pointing device, the game's own, or one set)
+//       newgame=ask|beginning|lessons|creature|trained|keep (what a new game does, which the game's main
+//       menu also sets: it asks how much of the beginning to play, or takes that answer without asking)
 //   --window-size               prints the window size the settings give on this Mac
 //   --list-resolutions          prints the Resolution list as the window shows it, with the
 //                               resolution= value --set takes for each
@@ -198,6 +200,12 @@ enum ControlPictures: String, CaseIterable, Identifiable {
     }
 }
 
+/// What a new game does: asks how much of the beginning to play, or starts with one of the answers. The last
+/// three are the Fan Patch's; the 1.00 game asks when the file names one of them.
+enum NewGame: String, CaseIterable {
+    case ask, beginning, lessons, creature, trained, keep
+}
+
 struct Settings: Equatable {
     var screen: ScreenMode = .window
     var picture: Picture = .classic
@@ -213,8 +221,10 @@ struct Settings: Equatable {
     var controlWords: ControlWords = .automatic
     /// The pictures beside the game's controls; Automatic is decided by the pointing device at each start.
     var controlPictures: ControlPictures = .automatic
+    /// What a new game does; the game's main menu sets it.
+    var newGame: NewGame = .ask
 
-    static let managedKeys: Set<String> = ["SCREEN_MODE", "RESOLUTION", "PICTURE", "RENDER_SCALE", "FPS_CAP", "AUDIO", "VOLUME", "CONTROL_WORDS", "CONTROL_PICTURES"]
+    static let managedKeys: Set<String> = ["SCREEN_MODE", "RESOLUTION", "PICTURE", "RENDER_SCALE", "FPS_CAP", "AUDIO", "VOLUME", "CONTROL_WORDS", "CONTROL_PICTURES", "NEW_GAME"]
 
     /// What the file says. An empty or missing RENDER_SCALE, or "auto", is Automatic. The older
     /// PICTURE presets are understood: 1440p and 4k are a size and a fixed scale of 2 (unless
@@ -243,6 +253,7 @@ struct Settings: Equatable {
         // Missing, empty or not one of the three reads as Automatic, as launcher.sh does.
         if let v = file.value("CONTROL_WORDS")?.lowercased(), let w = ControlWords(rawValue: v) { controlWords = w }
         if let v = file.value("CONTROL_PICTURES")?.lowercased(), let p = ControlPictures(rawValue: v) { controlPictures = p }
+        if let v = file.value("NEW_GAME"), let n = NewGame(rawValue: v) { newGame = n }
     }
 
     init() {}
@@ -337,6 +348,12 @@ struct Settings: Equatable {
         #   mouse or the built-in trackpad (a device plugged in is preferred to the trackpad beside it).
         #   original: the game's own pictures. mouse, magic-mouse, trackpad: that device's pictures, always.
         CONTROL_PICTURES=\(controlPictures.rawValue)
+        #
+        # NEW_GAME: what a new game does. ask (the default): it asks how much of the beginning to play. Or one
+        #   of the answers, given without asking: beginning, lessons (skip the lessons), and with the Fan Patch
+        #   creature (go straight to choosing your Creature), trained (skip the Creature's lessons too) or keep
+        #   (keep your Creature). The game's main menu sets it.
+        NEW_GAME=\(newGame.rawValue)
         #
         # Set by hand, if wanted (the Settings app leaves them as they are):
         #   QUIT_GRACE_MS=15000   closing the window asks the game to quit; at some moments (the opening
@@ -882,6 +899,7 @@ enum Command {
         say("volume=\(s.volume)")
         say("words=\(s.controlWords.rawValue)")
         say("pictures=\(s.controlPictures.rawValue)")
+        say("newgame=\(s.newGame.rawValue)")
     }
 
     /// The choices of the Resolution list for these settings: the standard sizes, one the file holds
@@ -1041,6 +1059,11 @@ enum Command {
                         return fail("pictures must be auto, original, mouse, magic-mouse or trackpad")
                     }
                     model.settings.controlPictures = p
+                case "newgame":
+                    guard let n = NewGame(rawValue: v) else {
+                        return fail("newgame must be ask, beginning, lessons, creature, trained or keep")
+                    }
+                    model.settings.newGame = n
                 default:
                     return fail("unknown setting \(parts[0])")
                 }
@@ -1122,6 +1145,10 @@ enum SelfTest {
                 && read("CONTROL_PICTURES=magic_mouse").controlPictures == .automatic,
               "CONTROL_PICTURES reads as auto, original, mouse, magic-mouse or trackpad in any case; missing, empty or nonsense is Automatic")
 
+        check(read("").newGame == .ask && read("NEW_GAME=lessons").newGame == .lessons
+                && read("NEW_GAME=nonsense").newGame == .ask,
+              "NEW_GAME reads as one of its words; missing or nonsense is ask")
+
         // Writing and reading again
         var s = Settings()
         s.screen = .desktop
@@ -1164,6 +1191,12 @@ enum SelfTest {
         }
         check(Settings().fileText(keeping: []).contains("\nCONTROL_PICTURES=auto\n") && Settings.recommended().controlPictures == .automatic,
               "the standard and recommended settings write CONTROL_PICTURES=auto")
+        for answer in NewGame.allCases {
+            var n = Settings()
+            n.newGame = answer
+            check(read(n.fileText(keeping: [])) == n && n.fileText(keeping: []).contains("\nNEW_GAME=\(answer.rawValue)\n"),
+                  "NEW_GAME=\(answer.rawValue) is written and reads back the same")
+        }
         check(ConfFile(text: "CONTROL_PICTURES=trackpad\nPOINTER=virtual").otherLines(managed: Settings.managedKeys) == ["POINTER=virtual"],
               "CONTROL_PICTURES is a key the app manages, so it is not kept a second time as another key")
         check(ConfFile(text: "CONTROL_WORDS=windows\nPOINTER=virtual").otherLines(managed: Settings.managedKeys) == ["POINTER=virtual"],

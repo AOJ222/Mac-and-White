@@ -120,7 +120,9 @@ settings app, the manifest the game is checked against, and the tests
   been run, and both started and played the intro. Set-up in 0.5.0 left out two text files of
   the patch that the game needs to start, so it stopped before the main menu; 0.5.1 copies
   them. 0.5.2 also starts games whose settings switch on the patch's hidden creature dance
-  extra. 1.10 copies have not been tried.
+  extra. The turn-by-turn checks against the original agree on the opening of Land 1 and the
+  Move lesson (3,100 turns); Lands 2–5 have not been checked that way on this build. 1.10 copies
+  have not been tried.
 - Creature Isle, the expansion, is not supported yet.
 - Sound and the opening movies run. On the 1.00 build they have been checked by programs and
   by ear and eye; on the Fan Patch 1.42 build, by programs only. Networking (LAN
@@ -173,6 +175,13 @@ settings app, the manifest the game is checked against, and the tests
   wrong signature, size or checksum; a version that is not newer; apps that are not the ones announced; the
   game being open) and an update that fails halfway. These checks ran the Settings app's command-line options,
   not the button in its window, which was not pressed with a real mouse.
+- New in 0.6.0: a new game asks how you would like to begin. **Start from the beginning** leaves nothing
+  out. **Skip the lessons** starts with the first Temple already built. With a Fan Patch 1.42 copy you can
+  also go straight to choosing your Creature, skip the Creature's lessons too, or keep the Creature your
+  profile already has. The **New games** line under the main menu keeps one answer so the game stops
+  asking. Every choice has been played in scripted runs on the build or builds that offer it.
+- New in 0.6.0: the app copies your profiles and saved games into a `Backups` folder before each start and
+  keeps the five newest copies. `native/app/README.md` says how to go back to one.
 - Tried on one Mac only (see Requirements).
 - Known limits are listed in `native/app/README.md` and `native/NOT-ORIGINAL.md`.
 
